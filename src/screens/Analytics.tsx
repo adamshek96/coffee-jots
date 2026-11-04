@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { StaticWheel } from "../components/FlavorWheel";
 import { S, ScreenHeader } from "../components/ui";
-import { avg, devPct, devWindow, driftStretches, driftSummary, fmt, lossPct, stackedCurves } from "../lib/calc";
+import { avg, curveBands, devPct, devWindow, driftStretches, driftSummary, fmt, lossPct, stackedCurves } from "../lib/calc";
 import { C, FAMILIES, LEVELS, MONO, PHASE, ROAST_TAGS } from "../lib/constants";
 import { useStore } from "../store";
 
@@ -12,11 +12,27 @@ const BANDS = [
   { c: C.faint, w: 1.2, op: 0.5, label: "Not rated" },
 ] as const;
 
+/** Band colours line up with the rating bands above: rust, olive, faint. */
+const BAND_C = [C.rust, C.olive, C.faint] as const;
+
 export function Analytics() {
   const { st, set } = useStore();
   const R = st.roasts;
   const [alignFc, setAlignFc] = useState(false);
-  const stack = stackedCurves(R, alignFc);
+  // Spaghetti is unreadable past a handful of runs, so a journal with real
+  // history opens on the band — the typical curve — and drops to every-run only
+  // when asked. A thin journal opens on every-run, where each line still reads.
+  const curveCount = R.filter((r) => r.events?.drop).length;
+  const [shape, setShape] = useState<"all" | "band">(curveCount > 8 ? "band" : "all");
+  const [beanFilter, setBeanFilter] = useState<string | null>(null);
+  const Rf = beanFilter ? R.filter((r) => r.beanName === beanFilter) : R;
+  const stack = stackedCurves(Rf, alignFc);
+  const bands = curveBands(Rf, alignFc);
+  // Whatever was asked for, never show an empty frame: fall back to the mode
+  // that actually has something to draw.
+  const mode: "all" | "band" = shape === "band" && bands ? "band" : "all";
+  // Shared axis source — both modes read the same ticks, origin and unit.
+  const axis = mode === "band" ? bands : stack;
 
   // roasts per month, last 6
   const mo: { y: number; m: number; label: string; n: number }[] = [];
@@ -190,11 +206,11 @@ export function Analytics() {
         </div>
       </div>
 
-      {/* every curve, one on top of another */}
-      {stack && stack.curves.length > 1 ? (
+      {/* curves explorer — a typical-shape band, or every run, filterable by bean */}
+      {axis ? (
         <div style={{ ...S.card, marginTop: 12 }}>
           <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 10 }}>
-            <div style={S.sectionLabel}>Every curve, stacked</div>
+            <div style={S.sectionLabel}>Curves</div>
             <div style={{ display: "flex", flexShrink: 0, borderRadius: 999, border: `1px solid ${C.hair}`, overflow: "hidden" }}>
               {([false, true] as const).map((v) => (
                 <button
@@ -217,16 +233,85 @@ export function Analytics() {
               ))}
             </div>
           </div>
-          <div style={{ fontSize: 12, color: C.muted, margin: "4px 0 12px", lineHeight: 1.5 }}>
-            {alignFc
-              ? "Lined up at first crack, so the development tails sit against each other."
-              : "As logged, from the moment the beans went in."}{" "}
-            Each run ends where the heat came off.
+
+          {/* typical band vs every run */}
+          <div style={{ display: "flex", marginTop: 10, borderRadius: 999, border: `1px solid ${C.hair}`, overflow: "hidden", width: "fit-content" }}>
+            {(["band", "all"] as const).map((v) => {
+              const label = v === "band" ? "TYPICAL" : "EVERY RUN";
+              const disabled = v === "band" && !bands;
+              return (
+                <button
+                  key={v}
+                  onClick={() => !disabled && setShape(v)}
+                  disabled={disabled}
+                  style={{
+                    border: "none",
+                    padding: "6px 13px",
+                    fontFamily: MONO,
+                    fontSize: 9.5,
+                    letterSpacing: "0.08em",
+                    fontWeight: 700,
+                    cursor: disabled ? "default" : "pointer",
+                    background: mode === v ? C.olive : "transparent",
+                    color: mode === v ? C.cream : disabled ? C.hair : C.muted,
+                  }}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* bean filter — isolate one bean, or see them all */}
+          {Object.keys(byBean).length > 1 ? (
+            <div className="noScrollbar" style={{ display: "flex", gap: 6, marginTop: 10, overflowX: "auto", paddingBottom: 2 }}>
+              {[{ name: null as string | null, n: R.length }, ...Object.values(byBean).sort((a, b) => b.n - a.n)].map((b) => {
+                const on = beanFilter === b.name;
+                return (
+                  <button
+                    key={b.name || "all"}
+                    onClick={() => setBeanFilter(b.name)}
+                    style={{
+                      flexShrink: 0,
+                      padding: "6px 11px",
+                      borderRadius: 999,
+                      border: `1px solid ${on ? C.olive : C.hair}`,
+                      background: on ? C.olive : C.field,
+                      color: on ? C.cream : C.ink,
+                      fontSize: 12,
+                      cursor: "pointer",
+                      fontFamily: "inherit",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {b.name ? b.name : "All beans"} <span style={{ opacity: 0.6 }}>×{b.n}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+
+          <div style={{ fontSize: 12, color: C.muted, margin: "10px 0 12px", lineHeight: 1.5 }}>
+            {mode === "band" ? (
+              <>
+                The bold line is your typical roast, the shaded band the middle half of them.{" "}
+                {bands!.fallback
+                  ? "Rate some roasts to split good from the rest."
+                  : "Rust is 4★+, olive the rest — where they part ways is the lesson."}
+              </>
+            ) : (
+              <>
+                {alignFc
+                  ? "Lined up at first crack, so the development tails sit against each other."
+                  : "As logged, from the moment the beans went in."}{" "}
+                Each run ends where the heat came off.
+              </>
+            )}
           </div>
 
           <div style={{ display: "flex", gap: 6 }}>
             <div style={{ width: 28, position: "relative", flexShrink: 0 }}>
-              {stack.yTicks.map((t) => (
+              {axis.yTicks.map((t) => (
                 <div
                   key={t.label}
                   style={{
@@ -254,7 +339,7 @@ export function Analytics() {
                 overflow: "hidden",
               }}
             >
-              {stack.xTicks.map((t) => (
+              {axis.xTicks.map((t) => (
                 <div
                   key={t.label}
                   style={{ position: "absolute", top: 0, bottom: 0, left: t.leftPct + "%", borderLeft: `1px solid rgba(183,175,159,0.45)` }}
@@ -267,7 +352,7 @@ export function Analytics() {
                   position: "absolute",
                   top: 0,
                   bottom: 0,
-                  left: stack.originPct + "%",
+                  left: axis.originPct + "%",
                   borderLeft: `1.5px ${alignFc ? "solid" : "dashed"} ${alignFc ? C.rust : C.hair}`,
                   opacity: alignFc ? 0.65 : 1,
                 }}
@@ -277,46 +362,83 @@ export function Analytics() {
                 preserveAspectRatio="none"
                 style={{ position: "absolute", inset: 0, width: "100%", height: "100%", overflow: "visible" }}
               >
-                {stack.curves.map((c) => (
-                  <path
-                    key={c.id}
-                    d={c.path}
-                    style={{
-                      fill: "none",
-                      stroke: BANDS[c.band].c,
-                      strokeWidth: BANDS[c.band].w,
-                      strokeOpacity: BANDS[c.band].op,
-                      strokeLinejoin: "round",
-                      strokeLinecap: "round",
-                      vectorEffect: "non-scaling-stroke",
-                    }}
-                  />
-                ))}
+                {mode === "band" && bands
+                  ? bands.series.map((s) => (
+                      <g key={s.band}>
+                        <path d={s.ribbonPath} style={{ fill: BAND_C[s.band], fillOpacity: 0.15, stroke: "none" }} />
+                        <path
+                          d={s.medPath}
+                          style={{
+                            fill: "none",
+                            stroke: BAND_C[s.band],
+                            strokeWidth: 2.6,
+                            strokeLinejoin: "round",
+                            strokeLinecap: "round",
+                            vectorEffect: "non-scaling-stroke",
+                          }}
+                        />
+                      </g>
+                    ))
+                  : stack!.curves.map((c) => (
+                      <path
+                        key={c.id}
+                        d={c.path}
+                        style={{
+                          fill: "none",
+                          stroke: BANDS[c.band].c,
+                          strokeWidth: BANDS[c.band].w,
+                          strokeOpacity: BANDS[c.band].op,
+                          strokeLinejoin: "round",
+                          strokeLinecap: "round",
+                          vectorEffect: "non-scaling-stroke",
+                        }}
+                      />
+                    ))}
               </svg>
-              {stack.curves.map((c) =>
-                c.fc ? (
-                  <span
-                    key={c.id}
-                    title={c.label}
-                    style={{
-                      position: "absolute",
-                      left: c.fc.x + "%",
-                      top: c.fc.y + "%",
-                      transform: "translate(-50%,-50%)",
-                      width: 5,
-                      height: 5,
-                      borderRadius: "50%",
-                      background: BANDS[c.band].c,
-                      opacity: BANDS[c.band].op,
-                    }}
-                  />
-                ) : null,
-              )}
+              {/* first-crack dots: one per group's typical FC (band) or one per run */}
+              {mode === "band" && bands
+                ? bands.series.map((s) =>
+                    s.fcDot ? (
+                      <span
+                        key={s.band}
+                        style={{
+                          position: "absolute",
+                          left: s.fcDot.x + "%",
+                          top: s.fcDot.y + "%",
+                          transform: "translate(-50%,-50%)",
+                          width: 8,
+                          height: 8,
+                          borderRadius: "50%",
+                          background: BAND_C[s.band],
+                          boxShadow: `0 0 0 2px ${C.paperLight}`,
+                        }}
+                      />
+                    ) : null,
+                  )
+                : stack!.curves.map((c) =>
+                    c.fc ? (
+                      <span
+                        key={c.id}
+                        title={c.label}
+                        style={{
+                          position: "absolute",
+                          left: c.fc.x + "%",
+                          top: c.fc.y + "%",
+                          transform: "translate(-50%,-50%)",
+                          width: 5,
+                          height: 5,
+                          borderRadius: "50%",
+                          background: BANDS[c.band].c,
+                          opacity: BANDS[c.band].op,
+                        }}
+                      />
+                    ) : null,
+                  )}
             </div>
           </div>
 
           <div style={{ position: "relative", height: 13, marginLeft: 34, marginTop: 4 }}>
-            {stack.xTicks.map((t) => (
+            {axis.xTicks.map((t) => (
               <div
                 key={t.label}
                 style={{
@@ -333,22 +455,48 @@ export function Analytics() {
             ))}
           </div>
 
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "6px 14px", marginTop: 10 }}>
-            {BANDS.map((b) => (
-              <span key={b.label} style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 12, color: C.ink }}>
-                <span style={{ width: 14, height: 0, borderTop: `2px solid ${b.c}`, opacity: b.op }} />
-                {b.label}
+          {/* legend adapts to the mode */}
+          {mode === "band" && bands ? (
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "6px 14px", marginTop: 10 }}>
+              {bands.series.map((s) => (
+                <span key={s.band} style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 12, color: C.ink }}>
+                  <span style={{ width: 14, height: 0, borderTop: `2.5px solid ${BAND_C[s.band]}` }} />
+                  {s.band === 0 ? "4★+ typical" : s.band === 1 ? "rest" : "typical"}
+                </span>
+              ))}
+              <span style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 12, color: C.muted }}>
+                <span style={{ width: 14, height: 9, borderRadius: 2, background: C.faint, opacity: 0.25 }} />
+                middle half
               </span>
-            ))}
-            <span style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 12, color: C.muted }}>
-              <span style={{ width: 5, height: 5, borderRadius: "50%", background: C.muted }} />
-              first crack
-            </span>
-          </div>
+              {!alignFc && bands.series.some((s) => s.fcDot) ? (
+                <span style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 12, color: C.muted }}>
+                  <span style={{ width: 7, height: 7, borderRadius: "50%", background: C.muted }} />
+                  typical first crack
+                </span>
+              ) : null}
+            </div>
+          ) : (
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "6px 14px", marginTop: 10 }}>
+              {BANDS.map((b) => (
+                <span key={b.label} style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 12, color: C.ink }}>
+                  <span style={{ width: 14, height: 0, borderTop: `2px solid ${b.c}`, opacity: b.op }} />
+                  {b.label}
+                </span>
+              ))}
+              <span style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 12, color: C.muted }}>
+                <span style={{ width: 5, height: 5, borderRadius: "50%", background: C.muted }} />
+                first crack
+              </span>
+            </div>
+          )}
 
           <div style={{ ...S.mono9, marginTop: 8 }}>
-            {stack.curves.length} roasts in {stack.unit}
-            {stack.skipped ? " · " + stack.skipped + " left out (different unit, or too little logged)" : ""}
+            {mode === "band" && bands
+              ? bands.fallback
+                ? bands.series[0].n + " roasts in " + bands.unit
+                : bands.goodN + " rated 4★+ · " + bands.restN + " lower · in " + bands.unit
+              : stack!.curves.length + " roasts in " + stack!.unit}
+            {axis.skipped ? " · " + axis.skipped + " left out (different unit, or too little logged)" : ""}
           </div>
         </div>
       ) : null}

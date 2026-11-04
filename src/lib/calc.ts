@@ -478,16 +478,37 @@ export interface StackedGeom {
 /** Roughly four to six gridlines, on a step that reads as a round time. */
 const niceStep = (span: number): number => [30, 60, 120, 180, 300, 600, 900].find((s) => span / s <= 6) || 1800;
 
+interface PreppedCurve {
+  r: Roast;
+  pts: { t: number; w: number }[];
+  fcT: number | null;
+}
+
+interface CurveFrame {
+  prepped: PreppedCurve[];
+  unit: string;
+  minT: number;
+  maxT: number;
+  X: (t: number) => number;
+  Y: (w: number) => number;
+  yTicks: { topPct: string; label: string }[];
+  xTicks: { leftPct: string; label: string }[];
+  originPct: string;
+  skipped: number;
+}
+
 /**
- * Every roast's curve on one pair of axes.
+ * The shared stage for every curve view — one unit, one time domain, one pair
+ * of scales — so the spaghetti and the band read off exactly the same axes and
+ * a mode switch never silently rescales under you.
  *
- * `alignFc` slides each curve so first crack sits at zero. Left as logged, the
+ * `alignFc` slides each curve so first crack sits at zero. Left as logged the
  * curves fan out by however long each roast took to get going, which buries the
- * thing worth comparing; aligned, the development tails stack up against each
+ * thing worth comparing; aligned, the development tails stack against each
  * other and the shape of a good roast is actually visible.
  */
-export function stackedCurves(roasts: Roast[], alignFc: boolean): StackedGeom | null {
-  // Watts and °F on one axis would be meaningless, so the chart speaks whichever
+function curveFrame(roasts: Roast[], alignFc: boolean): CurveFrame | null {
+  // Watts and °F on one axis would be meaningless, so the stage speaks whichever
   // unit most of the journal is in and reports how many roasts that left out.
   const tally: Record<string, number> = {};
   roasts.forEach((r) => {
@@ -497,7 +518,7 @@ export function stackedCurves(roasts: Roast[], alignFc: boolean): StackedGeom | 
   const unit = Object.keys(tally).sort((a, b) => tally[b] - tally[a])[0];
   if (!unit) return null;
 
-  const prepped: { r: Roast; pts: { t: number; w: number }[]; fcT: number | null }[] = [];
+  const prepped: PreppedCurve[] = [];
   let skipped = 0;
   roasts.forEach((r) => {
     const ev = r.events || {};
@@ -533,29 +554,199 @@ export function stackedCurves(roasts: Roast[], alignFc: boolean): StackedGeom | 
   const X = (t: number) => 4 + ((t - minT) / spanT) * 92;
   const Y = (w: number) => 8 + (1 - (w - lo) / (hi - lo)) * 84;
 
-  const curves: StackedCurve[] = prepped.map(({ r, pts, fcT }) => ({
-    id: r.id,
-    label: r.beanName + " #" + (r.batch || 1),
-    path: pts.map((p, i) => (i ? "L" : "M") + X(p.t).toFixed(2) + "," + Y(p.w).toFixed(2)).join(" "),
-    fc: fcT == null ? null : { x: X(fcT).toFixed(2), y: Y(r.events!.fc!.watts).toFixed(2) },
-    band: !r.rating ? 2 : r.rating >= 4 ? 0 : 1,
-  }));
-  // Best-rated last so they land on top of the pile rather than under it.
-  curves.sort((a, b) => b.band - a.band);
-
   const mid = Math.round((lo + hi) / 2 / 10) * 10;
   const step = niceStep(spanT);
-  const xTicks: StackedGeom["xTicks"] = [];
+  const xTicks: CurveFrame["xTicks"] = [];
   for (let t = Math.ceil(minT / step) * step; t <= maxT; t += step) {
     xTicks.push({ leftPct: X(t).toFixed(2), label: fmtSigned(t) });
   }
 
   return {
-    curves,
+    prepped,
     unit,
+    minT,
+    maxT,
+    X,
+    Y,
     yTicks: [hi, mid, lo].map((w) => ({ topPct: Y(w).toFixed(2), label: String(w) })),
     xTicks,
     originPct: X(0).toFixed(2),
     skipped,
+  };
+}
+
+/** Every roast's curve on one pair of axes — the raw spaghetti. */
+export function stackedCurves(roasts: Roast[], alignFc: boolean): StackedGeom | null {
+  const f = curveFrame(roasts, alignFc);
+  if (!f) return null;
+  const curves: StackedCurve[] = f.prepped.map(({ r, pts, fcT }) => ({
+    id: r.id,
+    label: r.beanName + " #" + (r.batch || 1),
+    path: pts.map((p, i) => (i ? "L" : "M") + f.X(p.t).toFixed(2) + "," + f.Y(p.w).toFixed(2)).join(" "),
+    fc: fcT == null ? null : { x: f.X(fcT).toFixed(2), y: f.Y(r.events!.fc!.watts).toFixed(2) },
+    band: !r.rating ? 2 : r.rating >= 4 ? 0 : 1,
+  }));
+  // Best-rated last so they land on top of the pile rather than under it.
+  curves.sort((a, b) => b.band - a.band);
+  return {
+    curves,
+    unit: f.unit,
+    yTicks: f.yTicks,
+    xTicks: f.xTicks,
+    originPct: f.originPct,
+    skipped: f.skipped,
+  };
+}
+
+// ---- the band: a typical curve and the spread around it ----
+
+/** Linear-interpolated percentile of an already-sorted array. */
+function percentile(sorted: number[], p: number): number {
+  if (sorted.length === 1) return sorted[0];
+  const idx = p * (sorted.length - 1);
+  const lo = Math.floor(idx);
+  const hi = Math.ceil(idx);
+  return lo === hi ? sorted[lo] : sorted[lo] + (sorted[hi] - sorted[lo]) * (idx - lo);
+}
+
+/** A curve's watts at time `t`, interpolated; null outside the curve's own span. */
+function sampleAt(pts: { t: number; w: number }[], t: number): number | null {
+  if (t < pts[0].t || t > pts[pts.length - 1].t) return null;
+  for (let i = 1; i < pts.length; i++) {
+    if (t <= pts[i].t) {
+      const a = pts[i - 1];
+      const b = pts[i];
+      const fr = b.t === a.t ? 0 : (t - a.t) / (b.t - a.t);
+      return a.w + (b.w - a.w) * fr;
+    }
+  }
+  return pts[pts.length - 1].w;
+}
+
+export interface BandSeries {
+  /** 0 = 4★+, 1 = rated lower, 2 = a single all-in band when neither group qualifies. */
+  band: 0 | 1 | 2;
+  n: number;
+  /** p50 line. */
+  medPath: string;
+  /** p25–p75 ribbon, a closed polygon. */
+  ribbonPath: string;
+  /** Where this group's first crack typically lands — null when aligned on FC. */
+  fcDot: { x: string; y: string } | null;
+}
+
+export interface BandGeom {
+  series: BandSeries[];
+  unit: string;
+  yTicks: { topPct: string; label: string }[];
+  xTicks: { leftPct: string; label: string }[];
+  originPct: string;
+  skipped: number;
+  /** True when the split collapsed to one neutral band for want of ratings. */
+  fallback: boolean;
+  goodN: number;
+  restN: number;
+}
+
+/** How many points across the time domain the band is sampled at. */
+const BAND_STEPS = 56;
+
+function bandFor(
+  group: PreppedCurve[],
+  f: CurveFrame,
+  band: BandSeries["band"],
+  alignFc: boolean,
+): BandSeries | null {
+  // Under three runs there is no "typical" to speak of, only a couple of lines.
+  if (group.length < 3) return null;
+  // A grid point needs enough curves still covering it to mean anything — this
+  // keeps the ribbon from flaring into a fake shape out in the tail where only
+  // a straggler or two remains.
+  const thr = Math.max(2, Math.round(group.length * 0.4));
+  const med: [number, number][] = [];
+  const p25: [number, number][] = [];
+  const p75: [number, number][] = [];
+  for (let i = 0; i <= BAND_STEPS; i++) {
+    const t = f.minT + ((f.maxT - f.minT) * i) / BAND_STEPS;
+    const vals = group
+      .map((g) => sampleAt(g.pts, t))
+      .filter((v): v is number => v != null)
+      .sort((a, b) => a - b);
+    if (vals.length < thr) continue;
+    const x = f.X(t);
+    med.push([x, f.Y(percentile(vals, 0.5))]);
+    p25.push([x, f.Y(percentile(vals, 0.25))]);
+    p75.push([x, f.Y(percentile(vals, 0.75))]);
+  }
+  if (med.length < 2) return null;
+
+  const medPath = med.map((p, i) => (i ? "L" : "M") + p[0].toFixed(2) + "," + p[1].toFixed(2)).join(" ");
+  const ribbonPath =
+    p75.map((p, i) => (i ? "L" : "M") + p[0].toFixed(2) + "," + p[1].toFixed(2)).join(" ") +
+    " " +
+    [...p25].reverse().map((p) => "L" + p[0].toFixed(2) + "," + p[1].toFixed(2)).join(" ") +
+    " Z";
+
+  // The dot marks where this group typically cracks. On an FC-aligned chart
+  // that's the origin line already, so it's only drawn in the from-charge view.
+  let fcDot: BandSeries["fcDot"] = null;
+  if (!alignFc) {
+    const fcs = group.map((g) => g.fcT).filter((v): v is number => v != null).sort((a, b) => a - b);
+    if (fcs.length) {
+      const fx = f.X(percentile(fcs, 0.5));
+      // ride the dot up onto the median line at that x
+      for (let i = 1; i < med.length; i++) {
+        if (fx <= med[i][0]) {
+          const a = med[i - 1];
+          const b = med[i];
+          const fr = b[0] === a[0] ? 0 : (fx - a[0]) / (b[0] - a[0]);
+          fcDot = { x: fx.toFixed(2), y: (a[1] + (b[1] - a[1]) * fr).toFixed(2) };
+          break;
+        }
+      }
+    }
+  }
+  return { band, n: group.length, medPath, ribbonPath, fcDot };
+}
+
+/**
+ * The typical roast, and the spread around it — the answer to a chart with too
+ * many lines in it. Splits into a 4★+ band and a rated-lower band so the shape
+ * your good roasts share, and the point where the rest peel away from it, both
+ * show at a glance. When neither group has enough to be a "typical", it falls
+ * back to a single band over everything so the view is never empty.
+ */
+export function curveBands(roasts: Roast[], alignFc: boolean): BandGeom | null {
+  const f = curveFrame(roasts, alignFc);
+  if (!f) return null;
+  const good = f.prepped.filter((p) => (p.r.rating || 0) >= 4);
+  const rest = f.prepped.filter((p) => p.r.rating != null && p.r.rating > 0 && p.r.rating < 4);
+
+  const series: BandSeries[] = [];
+  const g = bandFor(good, f, 0, alignFc);
+  if (g) series.push(g);
+  const rs = bandFor(rest, f, 1, alignFc);
+  if (rs) series.push(rs);
+
+  let fallback = false;
+  if (!series.length) {
+    const all = bandFor(f.prepped, f, 2, alignFc);
+    if (all) {
+      series.push(all);
+      fallback = true;
+    }
+  }
+  if (!series.length) return null;
+
+  return {
+    series,
+    unit: f.unit,
+    yTicks: f.yTicks,
+    xTicks: f.xTicks,
+    originPct: f.originPct,
+    skipped: f.skipped,
+    fallback,
+    goodN: good.length,
+    restN: rest.length,
   };
 }
