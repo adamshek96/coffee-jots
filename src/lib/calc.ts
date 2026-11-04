@@ -462,6 +462,8 @@ export interface StackedCurve {
   fc: { x: string; y: string } | null;
   /** 0 = four stars or better, 1 = rated below that, 2 = never rated. */
   band: 0 | 1 | 2;
+  /** 0 = oldest in the set, 1 = newest — for colouring by recency. */
+  age: number;
 }
 
 export interface StackedGeom {
@@ -579,12 +581,20 @@ function curveFrame(roasts: Roast[], alignFc: boolean): CurveFrame | null {
 export function stackedCurves(roasts: Roast[], alignFc: boolean): StackedGeom | null {
   const f = curveFrame(roasts, alignFc);
   if (!f) return null;
+  // Age rank within this (possibly bean-filtered) set, oldest 0 to newest 1, so
+  // the recency lens shows whether a profile is converging on exactly the runs
+  // in view rather than the whole journal.
+  const byTime = [...f.prepped].sort((a, b) => a.r.createdAt - b.r.createdAt);
+  const ageOf = new Map<string, number>();
+  byTime.forEach((p, i) => ageOf.set(p.r.id, byTime.length < 2 ? 1 : i / (byTime.length - 1)));
+
   const curves: StackedCurve[] = f.prepped.map(({ r, pts, fcT }) => ({
     id: r.id,
     label: r.beanName + " #" + (r.batch || 1),
     path: pts.map((p, i) => (i ? "L" : "M") + f.X(p.t).toFixed(2) + "," + f.Y(p.w).toFixed(2)).join(" "),
     fc: fcT == null ? null : { x: f.X(fcT).toFixed(2), y: f.Y(r.events!.fc!.watts).toFixed(2) },
     band: !r.rating ? 2 : r.rating >= 4 ? 0 : 1,
+    age: ageOf.get(r.id)!,
   }));
   // Best-rated last so they land on top of the pile rather than under it.
   curves.sort((a, b) => b.band - a.band);

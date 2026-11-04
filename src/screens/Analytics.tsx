@@ -15,6 +15,27 @@ const BANDS = [
 /** Band colours line up with the rating bands above: rust, olive, faint. */
 const BAND_C = [C.rust, C.olive, C.faint] as const;
 
+/** Lerp between two #rrggbb colours. */
+function lerpHex(a: string, b: string, t: number): string {
+  const pa = [1, 3, 5].map((i) => parseInt(a.slice(i, i + 2), 16));
+  const pb = [1, 3, 5].map((i) => parseInt(b.slice(i, i + 2), 16));
+  return (
+    "#" +
+    pa.map((v, i) => Math.round(v + (pb[i] - v) * t).toString(16).padStart(2, "0")).join("")
+  );
+}
+
+/**
+ * A run's age as colour + weight: oldest fades to faint tan, newest lands in a
+ * deep brown and draws thicker. A profile that's converging shows its recent
+ * (dark, heavy) lines bunched tight while the old (pale) ones scatter.
+ */
+const AGE_OLD = C.hair;
+const AGE_NEW = "#3A2116";
+function ageStroke(age: number): { c: string; w: number; op: number } {
+  return { c: lerpHex(AGE_OLD, AGE_NEW, age), w: 1.1 + age * 1.3, op: 0.35 + age * 0.6 };
+}
+
 export function Analytics() {
   const { st, set } = useStore();
   const R = st.roasts;
@@ -24,6 +45,8 @@ export function Analytics() {
   // when asked. A thin journal opens on every-run, where each line still reads.
   const curveCount = R.filter((r) => r.events?.drop).length;
   const [shape, setShape] = useState<"all" | "band">(curveCount > 8 ? "band" : "all");
+  // Only meaningful in EVERY RUN — the band is already split by rating.
+  const [colorBy, setColorBy] = useState<"rating" | "recency">("rating");
   const [beanFilter, setBeanFilter] = useState<string | null>(null);
   const Rf = beanFilter ? R.filter((r) => r.beanName === beanFilter) : R;
   const stack = stackedCurves(Rf, alignFc);
@@ -33,6 +56,9 @@ export function Analytics() {
   const mode: "all" | "band" = shape === "band" && bands ? "band" : "all";
   // Shared axis source — both modes read the same ticks, origin and unit.
   const axis = mode === "band" ? bands : stack;
+  // EVERY RUN draw order: by recency, oldest first so the newest sit on top;
+  // otherwise the rating order calc already set (best-rated on top).
+  const everyRun = stack ? (colorBy === "recency" ? [...stack.curves].sort((a, b) => a.age - b.age) : stack.curves) : [];
 
   // roasts per month, last 6
   const mo: { y: number; m: number; label: string; n: number }[] = [];
@@ -262,6 +288,35 @@ export function Analytics() {
             })}
           </div>
 
+          {/* colour the runs by rating, or by when you roasted them — only in
+              EVERY RUN, since the band is split by rating already */}
+          {mode === "all" ? (
+            <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8 }}>
+              <span style={{ fontFamily: MONO, fontSize: 9, letterSpacing: "0.1em", color: C.faint }}>COLOUR</span>
+              <div style={{ display: "flex", borderRadius: 999, border: `1px solid ${C.hair}`, overflow: "hidden", width: "fit-content" }}>
+                {(["rating", "recency"] as const).map((v) => (
+                  <button
+                    key={v}
+                    onClick={() => setColorBy(v)}
+                    style={{
+                      border: "none",
+                      padding: "6px 13px",
+                      fontFamily: MONO,
+                      fontSize: 9.5,
+                      letterSpacing: "0.08em",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                      background: colorBy === v ? C.olive : "transparent",
+                      color: colorBy === v ? C.cream : C.muted,
+                    }}
+                  >
+                    {v === "rating" ? "RATING" : "RECENCY"}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
           {/* bean filter — isolate one bean, or see them all */}
           {Object.keys(byBean).length > 1 ? (
             <div className="noScrollbar" style={{ display: "flex", gap: 6, marginTop: 10, overflowX: "auto", paddingBottom: 2 }}>
@@ -298,6 +353,11 @@ export function Analytics() {
                 {bands!.fallback
                   ? "Rate some roasts to split good from the rest."
                   : "Rust is 4★+, olive the rest — where they part ways is the lesson."}
+              </>
+            ) : colorBy === "recency" ? (
+              <>
+                Shaded by when you roasted it — faint is older, dark is recent. Recent lines bunched tight means you're
+                dialling in; still scattered means you're not there yet.
               </>
             ) : (
               <>
@@ -379,21 +439,24 @@ export function Analytics() {
                         />
                       </g>
                     ))
-                  : stack!.curves.map((c) => (
-                      <path
-                        key={c.id}
-                        d={c.path}
-                        style={{
-                          fill: "none",
-                          stroke: BANDS[c.band].c,
-                          strokeWidth: BANDS[c.band].w,
-                          strokeOpacity: BANDS[c.band].op,
-                          strokeLinejoin: "round",
-                          strokeLinecap: "round",
-                          vectorEffect: "non-scaling-stroke",
-                        }}
-                      />
-                    ))}
+                  : everyRun.map((c) => {
+                      const s = colorBy === "recency" ? ageStroke(c.age) : { c: BANDS[c.band].c, w: BANDS[c.band].w, op: BANDS[c.band].op };
+                      return (
+                        <path
+                          key={c.id}
+                          d={c.path}
+                          style={{
+                            fill: "none",
+                            stroke: s.c,
+                            strokeWidth: s.w,
+                            strokeOpacity: s.op,
+                            strokeLinejoin: "round",
+                            strokeLinecap: "round",
+                            vectorEffect: "non-scaling-stroke",
+                          }}
+                        />
+                      );
+                    })}
               </svg>
               {/* first-crack dots: one per group's typical FC (band) or one per run */}
               {mode === "band" && bands
@@ -415,8 +478,10 @@ export function Analytics() {
                       />
                     ) : null,
                   )
-                : stack!.curves.map((c) =>
-                    c.fc ? (
+                : everyRun.map((c) => {
+                    if (!c.fc) return null;
+                    const s = colorBy === "recency" ? ageStroke(c.age) : { c: BANDS[c.band].c, op: BANDS[c.band].op };
+                    return (
                       <span
                         key={c.id}
                         title={c.label}
@@ -428,12 +493,12 @@ export function Analytics() {
                           width: 5,
                           height: 5,
                           borderRadius: "50%",
-                          background: BANDS[c.band].c,
-                          opacity: BANDS[c.band].op,
+                          background: s.c,
+                          opacity: s.op,
                         }}
                       />
-                    ) : null,
-                  )}
+                    );
+                  })}
             </div>
           </div>
 
@@ -474,6 +539,21 @@ export function Analytics() {
                   typical first crack
                 </span>
               ) : null}
+            </div>
+          ) : colorBy === "recency" ? (
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "6px 14px", marginTop: 10 }}>
+              <span style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 12, color: C.muted }}>
+                older
+                <span
+                  style={{
+                    width: 64,
+                    height: 5,
+                    borderRadius: 3,
+                    background: `linear-gradient(90deg, ${AGE_OLD}, ${AGE_NEW})`,
+                  }}
+                />
+                newer
+              </span>
             </div>
           ) : (
             <div style={{ display: "flex", flexWrap: "wrap", gap: "6px 14px", marginTop: 10 }}>
