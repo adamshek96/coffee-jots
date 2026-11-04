@@ -1,8 +1,8 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { StaticWheel, WheelChips } from "../components/FlavorWheel";
 import { S, ScreenHeader } from "../components/ui";
 import { ClayObject } from "../components/ClayObject";
-import { devPct, devWindow, dirArrow, fmt, fmtSigned, heatMarksOf, lossPct, readings } from "../lib/calc";
+import { crackDuration, devPct, devWindow, dirArrow, fmt, fmtSigned, heatMarksOf, lossPct, readings } from "../lib/calc";
 import { buildPopper, tunePopper } from "../lib/models/popper";
 import { C, KEYS, LEVELS, MONO, MS, PHASE, SHADES } from "../lib/constants";
 import { useStore } from "../store";
@@ -10,6 +10,8 @@ import { useStore } from "../store";
 export function RoastDetail() {
   const { st, set } = useStore();
   const r = st.roasts.find((x) => x.id === st.detailId);
+  // Declared before the early return below — a hook can't come after one.
+  const [autoCmpOff, setAutoCmpOff] = useState(false);
   useEffect(() => {
     // roast vanished (e.g. restore) — bounce home
     if (!r) set({ screen: "home", detailId: null });
@@ -29,13 +31,29 @@ export function RoastDetail() {
   let shadeSegs: { left: string; w: string; c: string }[] = [];
   let yTicks: { topPct: string; label: string }[] = [];
   let phaseRects: { left: string; w: string; fill: string }[] = [];
+  // The dial's own shape, as a staircase — the recipe you actually ran, the
+  // same thing "preheat on 4, drop to 3, up to 5 at browning" was describing
+  // in prose before there was anywhere to draw it.
+  let dialPath = "";
   const dw = devWindow(r);
   const marks = heatMarksOf(r);
   // Where the heat sat at the moment that decided the roast.
   const dialAt = ev.fc?.dial ?? ev.charge?.dial ?? null;
   const dialMax = st.devices.find((d) => d.name === r.deviceName)?.heatMax || 7;
 
-  const cmpR = st.compareId ? st.roasts.find((x) => x.id === st.compareId) : null;
+  // Comparison defaults to the batch you ran right before this one — the
+  // thing your own notes kept reaching for ("at dial 4 1000 is the way to
+  // go") was always a comparison against last time, not against a batch you
+  // had to go pick. An explicit tap on another batch overrides it; tapping
+  // the auto-picked one off is its own small bit of state, since re-tapping
+  // compareId back to null would just land you on the same auto pick again.
+  const sibs = st.roasts.filter((x) => x.beanName === r.beanName && x.id !== r.id && x.events && x.events.drop);
+  const autoCmp =
+    !st.compareId && !autoCmpOff
+      ? sibs.filter((s) => s.createdAt < r.createdAt).sort((a, b) => b.createdAt - a.createdAt)[0] || null
+      : null;
+  const effectiveCmpId = st.compareId || autoCmp?.id || null;
+  const cmpR = effectiveCmpId ? st.roasts.find((x) => x.id === effectiveCmpId) : null;
 
   if (hasCurve) {
     const maxT = dropT || pts[pts.length - 1].t || 1;
@@ -130,6 +148,24 @@ export function RoastDetail() {
       rects.push({ left: X(ev.yellowing.t), w: X(ev.fc.t) - X(ev.yellowing.t), fill: PHASE.maillard + "2E" });
     if (dw) rects.push({ left: X(dw.start), w: X(dw.end) - X(dw.start), fill: PHASE.development + "2E" });
     phaseRects = rects.map((x) => ({ left: x.left.toFixed(2), w: x.w.toFixed(2), fill: x.fill }));
+
+    // dial staircase, sharing the main curve's X-mapping so the two lines
+    // stay lined up — the same X() this card already built for the watts path.
+    if (dialMax > 1) {
+      const dialPts = pts.filter((p): p is typeof p & { dial: number } => p.dial != null);
+      if (dialPts.length >= 2) {
+        const Yd = (d: number) => (1 - (d - 1) / (dialMax - 1)) * 100;
+        const segs: string[] = [`M${X(dialPts[0].t).toFixed(2)},${Yd(dialPts[0].dial).toFixed(2)}`];
+        for (let i = 1; i < dialPts.length; i++) {
+          const prevD = dialPts[i - 1].dial;
+          segs.push(`L${X(dialPts[i].t).toFixed(2)},${Yd(prevD).toFixed(2)}`);
+          segs.push(`L${X(dialPts[i].t).toFixed(2)},${Yd(dialPts[i].dial).toFixed(2)}`);
+        }
+        // hold the last reading out to where the curve ends
+        segs.push(`L${X(maxT).toFixed(2)},${Yd(dialPts[dialPts.length - 1].dial).toFixed(2)}`);
+        dialPath = segs.join(" ");
+      }
+    }
   }
 
   const phases: { key: string; label: string; d: number }[] = [];
@@ -147,6 +183,8 @@ export function RoastDetail() {
     },
   ];
   if (r.preheatSec) sumRows.push({ k: "Preheat", v: fmt(r.preheatSec) + " before charge" });
+  const crackSec = crackDuration(r);
+  if (crackSec != null) sumRows.push({ k: "Crack duration", v: fmt(crackSec) });
   const loss = lossPct(r);
   if (loss != null) sumRows.push({ k: "Weight loss", v: loss.toFixed(1) + "%" });
   if (r.roastLevel) sumRows.push({ k: "Roast level", v: r.roastLevel });
@@ -156,7 +194,6 @@ export function RoastDetail() {
   if (r.origin) sumRows.push({ k: "Origin", v: r.origin });
   if (r.process) sumRows.push({ k: "Process", v: r.process });
 
-  const sibs = st.roasts.filter((x) => x.beanName === r.beanName && x.id !== r.id && x.events && x.events.drop);
   const devPctOf = (x: typeof r) => {
     const p = devPct(x);
     return p != null ? p + "%" : "—";
@@ -446,6 +483,43 @@ export function RoastDetail() {
                 ) : null,
               )}
             </div>
+            {dialPath ? (
+              <div style={{ marginLeft: 34, marginTop: 8 }}>
+                <div
+                  style={{
+                    position: "relative",
+                    height: 28,
+                    border: `1px solid ${C.hair}`,
+                    borderRadius: 4,
+                    backgroundColor: C.paperLight,
+                  }}
+                >
+                  <svg
+                    viewBox="0 0 100 100"
+                    preserveAspectRatio="none"
+                    style={{ position: "absolute", inset: 0, width: "100%", height: "100%", overflow: "visible" }}
+                  >
+                    <path
+                      d={dialPath}
+                      style={{
+                        fill: "none",
+                        stroke: C.olive,
+                        strokeWidth: 2.5,
+                        strokeLinejoin: "round",
+                        vectorEffect: "non-scaling-stroke",
+                      }}
+                    />
+                  </svg>
+                  <span style={{ position: "absolute", left: 4, top: 2, fontFamily: MONO, fontSize: 8, color: C.faint }}>
+                    {dialMax}
+                  </span>
+                  <span style={{ position: "absolute", left: 4, bottom: 2, fontFamily: MONO, fontSize: 8, color: C.faint }}>
+                    1
+                  </span>
+                </div>
+                <div style={{ ...S.mono9, marginTop: 4 }}>heat dial, the shape of it</div>
+              </div>
+            ) : null}
             {shadeSegs.length > 0 ? (
               <div style={{ marginLeft: 34, marginTop: 8 }}>
                 <div style={{ display: "flex", height: 14, borderRadius: 4, overflow: "hidden", border: `1px solid ${C.hair}` }}>
@@ -541,15 +615,29 @@ export function RoastDetail() {
         <div style={{ ...S.card, marginTop: 12 }}>
           <div style={{ ...S.sectionLabel, marginBottom: 4 }}>Compare batches</div>
           <div style={{ fontSize: 12, color: C.muted, marginBottom: 10 }}>
-            Overlay another batch of this bean on the curve above.
+            {autoCmp && !st.compareId
+              ? "Against the batch right before this one, automatically. Overlay a different one instead."
+              : "Overlay another batch of this bean on the curve above."}
           </div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 7 }}>
             {sibs.map((s) => {
-              const on = st.compareId === s.id;
+              const on = effectiveCmpId === s.id;
+              const isAuto = on && !st.compareId;
               return (
                 <button
                   key={s.id}
-                  onClick={() => set({ compareId: on ? null : s.id })}
+                  onClick={() => {
+                    if (on) {
+                      set({ compareId: null });
+                      // Turning off the auto-picked one needs its own flag —
+                      // clearing compareId alone would just re-derive the
+                      // same pick and look like the tap did nothing.
+                      if (isAuto) setAutoCmpOff(true);
+                    } else {
+                      set({ compareId: s.id });
+                      setAutoCmpOff(false);
+                    }
+                  }}
                   className="pressS"
                   style={{
                     padding: "8px 13px",
@@ -560,9 +648,10 @@ export function RoastDetail() {
                     fontFamily: MONO,
                     fontSize: 12,
                     cursor: "pointer",
+                    opacity: isAuto ? 0.85 : 1,
                   }}
                 >
-                  {"B" + (s.batch || 1) + (s.rating ? " " + "★".repeat(s.rating) : "")}
+                  {"B" + (s.batch || 1) + (s.rating ? " " + "★".repeat(s.rating) : "") + (isAuto ? " · last" : "")}
                 </button>
               );
             })}
@@ -572,7 +661,7 @@ export function RoastDetail() {
               <div
                 style={{
                   display: "grid",
-                  gridTemplateColumns: "1fr 62px 62px",
+                  gridTemplateColumns: "1fr 54px 54px",
                   paddingBottom: 6,
                   borderBottom: `1px solid ${C.hair}`,
                   fontSize: 11,
@@ -588,6 +677,16 @@ export function RoastDetail() {
                 { k: "Development", a: devPctOf(r), b: devPctOf(cmpR) },
                 { k: "Weight loss", a: lossOf(r), b: lossOf(cmpR) },
                 {
+                  k: "Dial at charge",
+                  a: r.events.charge?.dial != null ? String(r.events.charge.dial) : "—",
+                  b: cmpR.events.charge?.dial != null ? String(cmpR.events.charge.dial) : "—",
+                },
+                {
+                  k: "Dial at FC",
+                  a: r.events.fc?.dial != null ? String(r.events.fc.dial) : "—",
+                  b: cmpR.events.fc?.dial != null ? String(cmpR.events.fc.dial) : "—",
+                },
+                {
                   k: "Rating",
                   a: r.rating ? r.rating + "★" : "—",
                   b: cmpR.rating ? cmpR.rating + "★" : "—",
@@ -597,7 +696,7 @@ export function RoastDetail() {
                   key={row.k}
                   style={{
                     display: "grid",
-                    gridTemplateColumns: "1fr 62px 62px",
+                    gridTemplateColumns: "1fr 54px 54px",
                     padding: "7px 0",
                     borderBottom: "1px solid rgba(183,175,159,0.4)",
                   }}
@@ -689,11 +788,31 @@ export function RoastDetail() {
         ))}
       </div>
 
-      {/* notes */}
-      {r.notes ? (
+      {/* tags and notes */}
+      {r.tags?.length || r.notes ? (
         <div style={{ ...S.card, marginTop: 12 }}>
           <div style={{ ...S.sectionLabel, marginBottom: 6 }}>Notes</div>
-          <div style={{ fontSize: 13, lineHeight: 1.5 }}>{r.notes}</div>
+          {r.tags?.length ? (
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: r.notes ? 10 : 0 }}>
+              {r.tags.map((t) => (
+                <span
+                  key={t}
+                  style={{
+                    fontFamily: MONO,
+                    fontSize: 10.5,
+                    padding: "4px 9px",
+                    borderRadius: 999,
+                    background: "#DDE3CC",
+                    color: C.oliveDeep,
+                    fontWeight: 700,
+                  }}
+                >
+                  {t}
+                </span>
+              ))}
+            </div>
+          ) : null}
+          {r.notes ? <div style={{ fontSize: 13, lineHeight: 1.5 }}>{r.notes}</div> : null}
         </div>
       ) : null}
 

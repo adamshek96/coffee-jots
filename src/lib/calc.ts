@@ -341,6 +341,120 @@ export const devPct = (r: RoastLike): number | null => {
   return d ? Math.round(d.ratio * 100) : null;
 };
 
+/**
+ * How long first crack itself ran — FC Ends minus FC. Nothing else in the app
+ * reads this; it's FC Ends' one honest job now that it no longer bounds
+ * development. Tap it or don't — the roast is complete either way — but if
+ * you do, this is what you get for it: a real number, not a formality.
+ */
+export const crackDuration = (r: RoastLike): number | null => {
+  const ev = r.events || {};
+  if (!ev.fc || !ev.fcEnds) return null;
+  const d = ev.fcEnds.t - ev.fc.t;
+  return d > 0 ? d : null;
+};
+
+export interface DriftStretch {
+  roastId: string;
+  batch: number;
+  dial: number | null;
+  startT: number;
+  endT: number;
+  startW: number;
+  endW: number;
+  /** watts, end minus start */
+  delta: number;
+  perMin: number;
+  phase: "before" | "development";
+}
+
+/**
+ * Every stretch of a roast where the dial sat still for at least 45 seconds —
+ * the only windows where a watts change is the machine, not your hand on the
+ * knob. "Power drops during development" shows up three separate times across
+ * a real 30-roast journal's notes; this is how you find out whether that's
+ * really the Popper sagging under load or just a few roasts that felt that way.
+ *
+ * Needs two readings at the same dial, not necessarily adjacent in the array —
+ * `readings()` is already sorted and already merges milestones with marks, so
+ * a run is just the longest span of consecutive entries that share a dial.
+ *
+ * Preheat is excluded. A dial held through preheat climbs on purpose — the
+ * element is coming up to temperature — and that warm-up swing swamped
+ * everything else the first time this ran against a real journal: a +110W
+ * preheat stretch next to development-phase stretches in the ±20W range. The
+ * question worth answering is whether the heat sags once the machine is
+ * already hot and working, which only starts at charge.
+ */
+export function driftStretches(roasts: Roast[]): DriftStretch[] {
+  const out: DriftStretch[] = [];
+  for (const r of roasts) {
+    const dw = devWindow(r);
+    const fcT = r.events?.fc?.t ?? null;
+    const pts = readings(r).filter((p) => p.dial != null && p.t >= 0);
+    let i = 0;
+    while (i < pts.length) {
+      let j = i;
+      while (j + 1 < pts.length && pts[j + 1].dial === pts[i].dial) j++;
+      // A reading taken within 5s of the next, different-dial one is the
+      // moment of the change itself — the watts already answering a dial the
+      // app hasn't been told about yet — not a settled hold. The same
+      // near-instant double-tap shows up throughout this journal's own marks
+      // whenever a dial bump and a watts bump get logged a beat apart. Measure
+      // the hold up to the point before it instead.
+      let end = j;
+      if (end > i && end + 1 < pts.length && pts[end + 1].t - pts[end].t < 5) end--;
+      const span = pts[end].t - pts[i].t;
+      if (end > i && span >= 45) {
+        const phase: DriftStretch["phase"] | null = dw && pts[i].t >= dw.start && pts[i].t < dw.end
+          ? "development"
+          : fcT != null && pts[end].t <= fcT
+            ? "before"
+            : null;
+        if (phase) {
+          out.push({
+            roastId: r.id,
+            batch: r.batch || 1,
+            dial: pts[i].dial ?? null,
+            startT: pts[i].t,
+            endT: pts[end].t,
+            startW: pts[i].watts,
+            endW: pts[end].watts,
+            delta: pts[end].watts - pts[i].watts,
+            perMin: ((pts[end].watts - pts[i].watts) / span) * 60,
+            phase,
+          });
+        }
+      }
+      i = j + 1;
+    }
+  }
+  return out;
+}
+
+export interface DriftSummary {
+  n: number;
+  medianDelta: number;
+  fell: number;
+  flat: number;
+  rose: number;
+}
+
+/** A watts change inside ±5W over a held stretch reads as noise, not drift. */
+const FLAT_BAND = 5;
+
+export function driftSummary(stretches: DriftStretch[]): DriftSummary {
+  const ds = stretches.map((s) => s.delta).sort((a, b) => a - b);
+  const mid = ds.length ? (ds.length % 2 ? ds[(ds.length - 1) / 2] : (ds[ds.length / 2 - 1] + ds[ds.length / 2]) / 2) : 0;
+  return {
+    n: ds.length,
+    medianDelta: Math.round(mid),
+    fell: ds.filter((d) => d < -FLAT_BAND).length,
+    flat: ds.filter((d) => Math.abs(d) <= FLAT_BAND).length,
+    rose: ds.filter((d) => d > FLAT_BAND).length,
+  };
+}
+
 export interface StackedCurve {
   id: string;
   label: string;

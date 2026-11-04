@@ -1,7 +1,8 @@
 import { ClayObject } from "../components/ClayObject";
 import { buildScale, steamScale, tuneScale } from "../lib/models/scale";
 import { S, ScreenHeader } from "../components/ui";
-import { C, EVEN_CAPTIONS, EVEN_DOTS, LEVELS, MONO } from "../lib/constants";
+import { avg, devPct } from "../lib/calc";
+import { C, EVEN_CAPTIONS, EVEN_DOTS, LEVELS, MONO, ROAST_TAGS } from "../lib/constants";
 import { useStore } from "../store";
 
 export function FinishRoast() {
@@ -10,6 +11,27 @@ export function FinishRoast() {
 
   const rw = parseFloat(st.postWeight);
   const hasLoss = rw > 0 && a.greenWeight > 0;
+
+  /**
+   * What this roast's development looks like next to the ones you rated well —
+   * read at the moment you're about to rate this one, rather than left for
+   * Analytics to tell you after the fact. "Under-developed" and "might be
+   * over-developed" are things your own past notes kept guessing at; this is
+   * the number behind the guess.
+   *
+   * Bean-specific when there's enough history to say something precise about
+   * this bean in particular; otherwise it falls back to the whole journal, the
+   * same way the Analytics insight does.
+   */
+  const thisDevPct = devPct({ events: a.events });
+  const sameBean4 = st.roasts.filter((r) => r.beanName === a.beanName && (r.rating || 0) >= 4);
+  const all4 = st.roasts.filter((r) => (r.rating || 0) >= 4);
+  const refPool = sameBean4.length >= 2 ? sameBean4 : all4;
+  const refDev = avg(refPool.map(devPct).filter((x): x is number => x != null));
+  const devCompare =
+    thisDevPct != null && refDev != null
+      ? { pct: thisDevPct, ref: Math.round(refDev), bean: sameBean4.length >= 2 }
+      : null;
 
 
   return (
@@ -192,6 +214,37 @@ export function FinishRoast() {
         <div style={{ fontSize: 12, color: C.muted, marginTop: 8 }}>{EVEN_CAPTIONS[st.postEven]}</div>
       </div>
 
+      {/* what happened — a tap instead of a sentence */}
+      <div style={{ ...S.card, marginTop: 12 }}>
+        <div style={{ ...S.sectionLabel, marginBottom: 10 }}>What happened</div>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 7 }}>
+          {ROAST_TAGS.map((t) => {
+            const on = st.postTags.includes(t);
+            return (
+              <button
+                key={t}
+                onClick={() =>
+                  set({ postTags: on ? st.postTags.filter((x) => x !== t) : [...st.postTags, t] })
+                }
+                className="pressS"
+                style={{
+                  padding: "8px 13px",
+                  borderRadius: 999,
+                  border: `1px solid ${on ? C.olive : C.hair}`,
+                  background: on ? C.olive : C.field,
+                  color: on ? C.cream : C.ink,
+                  fontSize: 13,
+                  cursor: "pointer",
+                  fontFamily: "inherit",
+                }}
+              >
+                {t}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {/* notes */}
       <div style={{ ...S.card, marginTop: 12 }}>
         <label style={S.fieldLabel}>Notes</label>
@@ -203,6 +256,41 @@ export function FinishRoast() {
           style={{ ...S.input, resize: "vertical" }}
         />
       </div>
+
+      {/* how this one developed, next to the ones you rated well — read it
+          before you rate this one, not after */}
+      {devCompare ? (
+        <div style={{ ...S.card, marginTop: 12, display: "flex", gap: 12, alignItems: "center" }}>
+          <div
+            style={{
+              flexShrink: 0,
+              width: 54,
+              height: 54,
+              borderRadius: "50%",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontFamily: MONO,
+              fontWeight: 700,
+              fontSize: 15,
+              color: C.cream,
+              background: Math.abs(devCompare.pct - devCompare.ref) <= 3 ? C.olive : C.rust,
+            }}
+          >
+            {devCompare.pct}%
+          </div>
+          <div style={{ fontSize: 13, lineHeight: 1.45, color: C.ink }}>
+            This developed <strong>{devCompare.pct}%</strong> of the roast.{" "}
+            {devCompare.bean ? `Your 4★+ roasts of this bean average` : `Your 4★+ roasts average`}{" "}
+            <strong>{devCompare.ref}%</strong>.{" "}
+            {devCompare.pct < devCompare.ref - 3
+              ? "Running shorter than what's worked before."
+              : devCompare.pct > devCompare.ref + 3
+                ? "Running longer than what's worked before."
+                : "Right in that range."}
+          </div>
+        </div>
+      ) : null}
 
       {/* rating */}
       <div style={{ ...S.card, marginTop: 12 }}>

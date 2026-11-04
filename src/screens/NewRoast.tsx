@@ -2,7 +2,7 @@ import { ClayObject } from "../components/ClayObject";
 import { buildScale, tuneScale } from "../lib/models/scale";
 import { Chip, S, ScreenHeader } from "../components/ui";
 import { fmt } from "../lib/calc";
-import { C, MONO, PROCESSES } from "../lib/constants";
+import { C, MONO } from "../lib/constants";
 import { useStore } from "../store";
 
 export function NewRoast() {
@@ -156,17 +156,10 @@ export function NewRoast() {
               placeholder="How it behaves, what it tastes like…"
               style={{ ...S.input, resize: "vertical" }}
             />
-            <label style={{ ...S.fieldLabel, margin: "12px 0 6px" }}>Process</label>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 7 }}>
-              {PROCESSES.map((p) => (
-                <Chip
-                  key={p}
-                  label={p}
-                  on={st.setupProcess === p}
-                  onClick={() => set({ setupProcess: st.setupProcess === p ? "" : p })}
-                />
-              ))}
-            </div>
+            {/* Process lives on the bean's own edit screen now — of 30 real
+                roasts only 2 ever had it filled in here, where it's one more
+                field between you and the scale. Set it later, deliberately,
+                if it matters to you. */}
           </>
         )}
       </div>

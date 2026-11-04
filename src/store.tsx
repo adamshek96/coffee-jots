@@ -90,6 +90,7 @@ export interface AppState {
   postEven: number;
   postNotes: string;
   postRating: number;
+  postTags: string[];
 }
 
 /**
@@ -148,6 +149,7 @@ const initialState: AppState = {
   postEven: 0,
   postNotes: "",
   postRating: 0,
+  postTags: [],
 };
 
 export interface Store {
@@ -520,6 +522,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       evenness: s.postEven,
       rating: s.postRating,
       notes: s.postNotes,
+      tags: s.postTags,
       durationSec: total,
       preheatSec: a.preheatSec,
       observations: a.observations,

@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { StaticWheel } from "../components/FlavorWheel";
 import { S, ScreenHeader } from "../components/ui";
-import { avg, devPct, devWindow, fmt, lossPct, stackedCurves } from "../lib/calc";
-import { C, FAMILIES, LEVELS, MONO, PHASE } from "../lib/constants";
+import { avg, devPct, devWindow, driftStretches, driftSummary, fmt, lossPct, stackedCurves } from "../lib/calc";
+import { C, FAMILIES, LEVELS, MONO, PHASE, ROAST_TAGS } from "../lib/constants";
 import { useStore } from "../store";
 
 /** How a curve is drawn depends on how the cup turned out. */
@@ -120,6 +120,22 @@ export function Analytics() {
     });
 
   const wheelHasData = Object.keys(agg).length > 0;
+
+  // does the heat hold, or does it sag under sustained load? — only stretches
+  // where the dial sat still for 45s+ say anything about the machine rather
+  // than your hand on the knob.
+  const stretches = driftStretches(R);
+  const beforeFc = stretches.filter((s) => s.phase === "before");
+  const inDev = stretches.filter((s) => s.phase === "development");
+  const sumBefore = driftSummary(beforeFc);
+  const sumDev = driftSummary(inDev);
+  const driftMax = Math.max(10, ...stretches.map((s) => Math.abs(s.delta)));
+
+  // how often each tag gets reached for
+  const tagCount: Record<string, number> = {};
+  R.forEach((r) => (r.tags || []).forEach((t) => (tagCount[t] = (tagCount[t] || 0) + 1)));
+  const tagged = ROAST_TAGS.filter((t) => tagCount[t]).sort((a, b) => tagCount[b] - tagCount[a]);
+  const tagMax = Math.max(1, ...Object.values(tagCount));
 
   return (
     <div>
@@ -373,6 +389,80 @@ export function Analytics() {
         </div>
       ) : null}
 
+      {/* does the heat hold under sustained load? */}
+      {sumDev.n + sumBefore.n >= 3 ? (
+        <div style={{ ...S.card, marginTop: 12 }}>
+          <div style={{ ...S.sectionLabel, marginBottom: 4 }}>Does the heat hold?</div>
+          <div style={{ fontSize: 12, color: C.muted, marginBottom: 12, lineHeight: 1.5 }}>
+            Every stretch where the dial sat still for 45s or more — the only windows where a watts change is the
+            machine, not your hand.
+          </div>
+          {([
+            { label: "Before first crack", list: beforeFc, sum: sumBefore },
+            { label: "During development", list: inDev, sum: sumDev },
+          ] as const).map(({ label, list, sum }) =>
+            sum.n ? (
+              <div key={label} style={{ marginBottom: 14 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 6 }}>
+                  <span style={{ fontSize: 13, fontWeight: 600 }}>{label}</span>
+                  <span style={{ fontFamily: MONO, fontSize: 11, color: C.muted }}>
+                    {sum.n} held stretch{sum.n === 1 ? "" : "es"} · median {sum.medianDelta >= 0 ? "+" : ""}
+                    {sum.medianDelta}W
+                  </span>
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+                  {list
+                    .slice()
+                    .sort((a, b) => a.batch - b.batch)
+                    .map((s, i) => {
+                      const w = (Math.abs(s.delta) / driftMax) * 50;
+                      const fell = s.delta < -5;
+                      const rose = s.delta > 5;
+                      return (
+                        <div key={i} style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                          <span style={{ width: 28, flexShrink: 0, fontFamily: MONO, fontSize: 9.5, color: C.faint, textAlign: "right" }}>
+                            B{s.batch}
+                          </span>
+                          <div style={{ flex: 1, position: "relative", height: 10 }}>
+                            <div style={{ position: "absolute", left: "50%", top: 0, bottom: 0, width: 1, background: C.hair }} />
+                            <div
+                              style={{
+                                position: "absolute",
+                                top: 1,
+                                height: 8,
+                                borderRadius: 2,
+                                background: fell ? C.rust : rose ? C.compare : C.hair,
+                                left: s.delta < 0 ? `calc(50% - ${w}%)` : "50%",
+                                width: w + "%",
+                              }}
+                            />
+                          </div>
+                          <span
+                            style={{
+                              width: 38,
+                              flexShrink: 0,
+                              fontFamily: MONO,
+                              fontSize: 9.5,
+                              textAlign: "right",
+                              color: fell ? C.rust : rose ? C.compare : C.muted,
+                            }}
+                          >
+                            {s.delta >= 0 ? "+" : ""}
+                            {s.delta}W
+                          </span>
+                        </div>
+                      );
+                    })}
+                </div>
+                <div style={{ ...S.mono9, marginTop: 6 }}>
+                  fell {sum.fell} · flat {sum.flat} · rose {sum.rose}
+                </div>
+              </div>
+            ) : null,
+          )}
+        </div>
+      ) : null}
+
       {/* roast level spread */}
       {Object.keys(lv).length > 0 ? (
         <div style={{ ...S.card, marginTop: 12 }}>
@@ -435,6 +525,36 @@ export function Analytics() {
           ))}
         </div>
       </div>
+
+      {/* what keeps coming up */}
+      {tagged.length > 0 ? (
+        <div style={{ ...S.card, marginTop: 12 }}>
+          <div style={{ ...S.sectionLabel, marginBottom: 4 }}>What keeps coming up</div>
+          <div style={{ fontSize: 12, color: C.muted, marginBottom: 12 }}>
+            Tags from Finish roast, across every roast that used one.
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            {tagged.map((t) => (
+              <div key={t} style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <span style={{ width: 92, fontSize: 12, color: C.ink, flexShrink: 0 }}>{t}</span>
+                <div style={{ flex: 1, height: 12, background: C.field, borderRadius: 6, overflow: "hidden" }}>
+                  <div
+                    style={{
+                      width: ((tagCount[t] / tagMax) * 100).toFixed(1) + "%",
+                      height: "100%",
+                      background: t === "Uniform" ? C.olive : C.rust,
+                      borderRadius: 6,
+                    }}
+                  />
+                </div>
+                <span style={{ fontFamily: MONO, fontSize: 12, color: C.muted, width: 18, textAlign: "right" }}>
+                  {tagCount[t]}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
 
       {/* averaged palate */}
       {wheelHasData ? (

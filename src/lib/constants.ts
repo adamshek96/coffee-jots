@@ -85,6 +85,26 @@ export const LEVELS: { name: string; c: string; light?: boolean }[] = [
 
 export const PROCESSES = ["Washed", "Honey", "Natural", "Anaerobic", "Wet Hulled", "Experimental"];
 
+/**
+ * What happened, as a tap instead of a sentence. Drawn from the vocabulary a
+ * real journal's own notes kept reaching for — "scorch marks," "a little
+ * unevenly roasted on each side," "pulled the temp too early," "power drops
+ * during development" — the specific, recurring complaints that were locked
+ * in prose Analytics has no way to read. Uniform sits first since it's the
+ * one worth confirming on a roast that went right, not only flagging on one
+ * that didn't.
+ */
+export const ROAST_TAGS = [
+  "Uniform",
+  "Scorched",
+  "Patchy",
+  "Hot spot",
+  "Chaff heavy",
+  "Power dropped",
+  "Pulled early",
+  "Over-developed",
+];
+
 // ---- device metrics & fans ----
 export const METRICS: Record<
   MetricKind,
@@ -130,8 +150,26 @@ export const MS: { key: MilestoneKey; label: string; hint: string }[] = [
   { key: "drop", label: "Drop", hint: "ends the roast, stops the clock" },
 ];
 
-/** Milestones that are optional — the roast is complete without them. */
-export const OPTIONAL_MS: MilestoneKey[] = ["preheat", "cooling"];
+/** The heat-decision points a recipe can carry a dial target for. */
+export const RECIPE_KEYS: { key: MilestoneKey; label: string }[] = [
+  { key: "charge", label: "Charge" },
+  { key: "yellowing", label: "Yellowing" },
+  { key: "browning", label: "Browning" },
+  { key: "fc", label: "First Crack" },
+];
+
+/**
+ * Milestones that are optional — the roast is complete without them.
+ *
+ * FC Ends joined this list once the data said so: devWindow() has run first
+ * crack straight to heat-off for a while now, so tapping it never changed a
+ * single number on screen — and across a real 30-roast journal it was tapped
+ * on all of the first 14 roasts, then almost never again. That's not someone
+ * forgetting a button; that's someone noticing it didn't do anything. It still
+ * has one honest use — see crackDuration() in calc.ts — so it stays on the
+ * rail, just without the air of being required.
+ */
+export const OPTIONAL_MS: MilestoneKey[] = ["preheat", "fcEnds", "cooling"];
 
 // origins offered as ghost stamps in the Passport
 export const GHOST_ORIGINS = ["Costa Rica", "Indonesia", "Yemen", "Rwanda", "Honduras", "Peru", "Panama", "Burundi"];

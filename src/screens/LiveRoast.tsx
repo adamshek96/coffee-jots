@@ -113,6 +113,29 @@ export function LiveRoast() {
     if (nk && src) refNext = { label: nk.label, t: src.t, dial: src.dial, watts: src.watts };
   }
 
+  /**
+   * The bean's own standing target, read live rather than copied onto this
+   * roast at the start — a recipe you tweak mid-week should show up the next
+   * time you roast, not only the time after that. Shown only when you aren't
+   * already chasing a specific batch: following one already carries its own
+   * settings, and two "match this" boxes stacked on top of each other would
+   * just be noise.
+   */
+  const bean = st.beans.find((b) => b.id === a.beanId);
+  const recipe = bean?.recipe || [];
+  let recipeNext: { label: string; dial: number } | null = null;
+  if (!G && !dropped && recipe.length && D.heatMax > 0) {
+    // Recipe only ever targets charge/yellowing/browning/fc (see RECIPE_KEYS),
+    // never preheat — so "available" here just means charge, or the roast has
+    // actually started. isLocked() isn't declared yet at this point in the
+    // component; this is that same rule for the keys that matter here.
+    const step = MS.find(
+      (m) => recipe.some((s) => s.key === m.key) && !ev[m.key] && (m.key === "charge" || !!a.startedAt),
+    );
+    const r = step ? recipe.find((s) => s.key === step.key) : null;
+    if (step && r) recipeNext = { label: step.label, dial: r.dial };
+  }
+
   const isLocked = (k: MilestoneKey): boolean => {
     if (dropped) return true;
     if (k === "preheat") return !!a.startedAt;
@@ -436,6 +459,31 @@ export function LiveRoast() {
                 {refNext.watts}
                 {D.unit}
               </span>
+            </div>
+          ) : recipeNext ? (
+            // the bean's own standing target — only shown when you aren't
+            // already chasing a specific batch (that box covers this ground)
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 10,
+                margin: "6px 2px 0",
+                padding: "6px 9px",
+                borderRadius: 9,
+                background: "rgba(239,235,226,0.4)",
+                border: `1px dashed ${C.hair}`,
+                fontFamily: MONO,
+                fontSize: 10,
+                letterSpacing: "0.05em",
+                color: "#5C5346",
+              }}
+            >
+              <span style={{ opacity: 0.7, flexShrink: 0 }}>recipe wants</span>
+              <span style={{ fontWeight: 700, color: recipeNext.dial !== a.dial ? C.rust : "#5C5346" }}>
+                dial {recipeNext.dial}
+              </span>
+              <span style={{ opacity: 0.7, flexShrink: 0 }}>at {recipeNext.label.toLowerCase()}</span>
             </div>
           ) : null}
 
@@ -922,7 +970,7 @@ export function LiveRoast() {
       {dropped ? (
         <button
           onClick={() =>
-            set({ screen: "post", postWeight: "", postLevel: "", postEven: 0, postNotes: "", postRating: 0 })
+            set({ screen: "post", postWeight: "", postLevel: "", postEven: 0, postNotes: "", postRating: 0, postTags: [] })
           }
           className="pressY"
           style={{ ...S.primaryBtn, background: C.rust, marginTop: 14 }}

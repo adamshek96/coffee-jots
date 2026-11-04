@@ -71,6 +71,16 @@ export interface Roast {
   evenness?: number;
   rating?: number;
   notes?: string;
+  /**
+   * Quick flags for what happened, picked from ROAST_TAGS — not freeform.
+   * A real journal's own notes went from 150-300 characters in its first ten
+   * entries to under 50 (two of them blank) by its last ten, while taps on
+   * other fields held steady the whole way through: typing fatigues, tapping
+   * doesn't. These are the words those early notes actually used — scorched,
+   * patchy, pulled early — turned into something Analytics can count instead
+   * of something only a human rereading the notes can.
+   */
+  tags?: string[];
   flavors?: Record<string, number>; // family -> 0-5
   durationSec?: number;
   preheatSec?: number; // how long the machine warmed up before charge
@@ -83,6 +93,18 @@ export interface Roast {
   finishedAt?: number;
 }
 
+/**
+ * A standing target — dial at a given milestone — as opposed to Ghost, which
+ * paces against one specific past roast. Early roasts of a real journal spent
+ * whole paragraphs of notes re-describing the same plan every time ("preheat
+ * on 4, charge dropping to 3, browning up to 5") because there was nowhere to
+ * save it as a thing; this is that thing.
+ */
+export interface RecipeStep {
+  key: MilestoneKey;
+  dial: number;
+}
+
 export interface Bean {
   id: string;
   name: string;
@@ -92,6 +114,8 @@ export interface Bean {
   desc?: string;
   /** Tasting profile lives with the bean, not the individual roast. */
   flavors?: Record<string, number>;
+  /** Heat targets by milestone. Absent or empty = no standing recipe set. */
+  recipe?: RecipeStep[];
 }
 
 export type MetricKind = "watts" | "tempF" | "tempC";
