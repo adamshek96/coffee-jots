@@ -1,19 +1,22 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ClayObject } from "../components/ClayObject";
 import { JotsMark } from "../components/JotsMark";
+import { MiniViz } from "../components/MiniViz";
 import { Stamp } from "../components/Stamp";
 import { S } from "../components/ui";
 import { fmt, lossPct, originStamps, stampify } from "../lib/calc";
 import { C, GROT, LEVELS, MONO } from "../lib/constants";
+import { buildInsights, dealInsights } from "../lib/insights";
 import { buildPopper } from "../lib/models/popper";
 import { storageEstimate } from "../db";
 import { useStore } from "../store";
 
 const WEEK = 7 * 24 * 3600 * 1000;
 
-// analytics flip-strip card sizing — fixed so the snap math and centering
-// padding can be plain CSS instead of a measured layout effect
-const CARD_W = 180;
+// analytics flip-strip card sizing — fixed so the snap math has something
+// concrete to round against
+const CARD_W = 200;
+const CARD_H = 186;
 const CARD_GAP = 12;
 const CARD_STEP = CARD_W + CARD_GAP;
 
@@ -34,10 +37,22 @@ export function Home() {
   // resolves against the containing block, not this element's own (negative-
   // margin-expanded) box, and the two aren't the same width here
   const [stripPad, setStripPad] = useState(16);
-  useEffect(() => {
+  const stripHomed = useRef(false);
+  // Before paint, not after: mandatory snapping acts on whatever padding is in
+  // place at first layout, and with the default 16 the first card's centred
+  // position sits at a negative scroll it can't reach — so the strip snaps to
+  // the second card and stays there. Measure, then park it on the first card
+  // once, leaving later resizes to keep whatever card you were reading.
+  useLayoutEffect(() => {
     const el = stripRef.current;
     if (!el) return;
-    const measure = () => setStripPad(Math.max(16, (el.clientWidth - CARD_W) / 2));
+    const measure = () => {
+      setStripPad(Math.max(16, (el.clientWidth - CARD_W) / 2));
+      if (!stripHomed.current) {
+        stripHomed.current = true;
+        el.scrollLeft = 0;
+      }
+    };
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
@@ -52,48 +67,16 @@ export function Home() {
   const a = st.active;
   const stamps = originStamps(roasts);
   const total = roasts.length;
-  const avgDur = total ? Math.round(roasts.reduce((x, r) => x + (r.durationSec || 0), 0) / total) : 0;
-  const totalBeans = roasts.reduce((x, r) => x + (r.greenWeight || 0), 0);
-  const losses = roasts.map(lossPct).filter((x): x is number => x != null);
-  const avgLoss = losses.length ? losses.reduce((x, y) => x + y, 0) / losses.length : null;
-  const evens = roasts.filter((r) => r.evenness).map((r) => r.evenness!);
-  const avgEven = evens.length ? evens.reduce((x, y) => x + y, 0) / evens.length : null;
   const bc: Record<string, number> = {};
   roasts.forEach((r) => {
     if (r.beanName) bc[r.beanName] = (bc[r.beanName] || 0) + 1;
   });
-  const popular = Object.entries(bc).sort((x, y) => y[1] - x[1])[0];
 
-  const statCards: { l: string; v: string; s: string; ff: string; fs: number }[] = [
-    { l: "Roasts", v: String(total), s: "all time", ff: MONO, fs: 22 },
-    { l: "Avg time", v: avgDur ? fmt(avgDur) : "—", s: "per roast", ff: MONO, fs: 22 },
-    {
-      l: "Green beans",
-      v: totalBeans >= 1000 ? (totalBeans / 1000).toFixed(2) + " kg" : Math.round(totalBeans) + " g",
-      s: "all roasts",
-      ff: MONO,
-      fs: 22,
-    },
-    {
-      l: "Popular bean",
-      v: popular ? popular[0] : "—",
-      s: popular ? "×" + popular[1] + " roasted" : "most roasted",
-      ff: GROT,
-      fs: 15,
-    },
-    { l: "Avg loss", v: avgLoss != null ? avgLoss.toFixed(1) + "%" : "—", s: "green → roasted", ff: MONO, fs: 22 },
-    { l: "Avg evenness", v: avgEven != null ? avgEven.toFixed(1) : "—", s: "out of 5", ff: MONO, fs: 22 },
-    { l: "Countries", v: String(stamps.length), s: "in passport", ff: MONO, fs: 22 },
-  ];
-  const rated = roasts.filter((r) => r.rating).map((r) => r.rating!);
-  if (rated.length)
-    statCards.splice(6, 0, {
-      l: "Avg rating",
-      v: (rated.reduce((x, y) => x + y, 0) / rated.length).toFixed(1) + "★",
-      s: "roast performance",
-      ff: MONO,
-      fs: 22,
-    });
+  // The deck: every snapshot the data supports, then the hand dealt from it.
+  // Re-deals itself every second roast, so what's on the front page keeps
+  // turning up something you haven't been staring at.
+  const pool = useMemo(() => buildInsights(roasts, st.beans), [roasts, st.beans]);
+  const deck = useMemo(() => dealInsights(pool, total), [pool, total]);
 
   const teaserStamps = stamps.length
     // Overlap only slightly — the inked rings collide into mush past about -8.
@@ -411,7 +394,7 @@ export function Home() {
           const el = stripRef.current;
           if (!el) return;
           const idx = Math.round(el.scrollLeft / CARD_STEP);
-          setActiveCard(Math.max(0, Math.min(statCards.length - 1, idx)));
+          setActiveCard(Math.max(0, Math.min(deck.length - 1, idx)));
         }}
         style={{
           display: "flex",
@@ -425,11 +408,11 @@ export function Home() {
           paddingRight: stripPad,
         }}
       >
-        {statCards.map((c, i) => {
+        {deck.map((c, i) => {
           const active = i === activeCard;
           return (
             <div
-              key={c.l}
+              key={c.id}
               onClick={() => set({ screen: "analytics" })}
               className="press cjIn"
               style={{
@@ -471,7 +454,10 @@ export function Home() {
                   background: C.card,
                   border: `1px solid ${C.hair}`,
                   borderRadius: 16,
-                  padding: "16px 16px 14px",
+                  padding: "14px 15px 13px",
+                  height: CARD_H,
+                  display: "flex",
+                  flexDirection: "column",
                   transform: active ? "scale(1)" : "scale(0.92)",
                   opacity: active ? 1 : 0.6,
                   boxShadow: active ? "0 8px 16px rgba(36,29,22,0.14)" : "none",
@@ -485,25 +471,55 @@ export function Home() {
                     letterSpacing: "0.1em",
                     color: C.muted,
                     fontWeight: 600,
-                    marginBottom: 8,
+                    whiteSpace: "nowrap",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                  }}
+                >
+                  {c.label}
+                </div>
+                <div
+                  style={{
+                    fontSize: c.mono ? 26 : 16,
+                    fontWeight: 700,
+                    letterSpacing: "-0.02em",
+                    fontFamily: c.mono ? MONO : GROT,
+                    lineHeight: 1.15,
+                    marginTop: 5,
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
                     whiteSpace: "nowrap",
                   }}
                 >
-                  {c.l}
+                  {c.value}
                 </div>
-                <div style={{ fontSize: c.fs + 4, fontWeight: 700, letterSpacing: "-0.02em", fontFamily: c.ff, whiteSpace: "nowrap" }}>
-                  {c.v}
+                <div
+                  style={{
+                    fontSize: 11,
+                    color: C.muted,
+                    marginTop: 4,
+                    lineHeight: 1.35,
+                    display: "-webkit-box",
+                    WebkitLineClamp: 3,
+                    WebkitBoxOrient: "vertical",
+                    overflow: "hidden",
+                  }}
+                >
+                  {c.note}
                 </div>
-                <div style={{ fontSize: 11.5, color: C.muted, marginTop: 3, whiteSpace: "nowrap" }}>{c.s}</div>
+                <div style={{ marginTop: "auto", paddingTop: 10 }}>
+                  {/* remounting on the active card replays its entrance motion */}
+                  <MiniViz key={c.id + (active ? "-live" : "")} mini={c.mini} live={active} />
+                </div>
               </div>
             </div>
           );
         })}
       </div>
       <div style={{ display: "flex", justifyContent: "center", gap: 5, marginBottom: 6 }}>
-        {statCards.map((_, i) => (
+        {deck.map((c, i) => (
           <div
-            key={i}
+            key={c.id}
             style={{
               width: i === activeCard ? 14 : 5,
               height: 5,
