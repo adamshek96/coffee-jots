@@ -1,4 +1,4 @@
-import { FAMILIES, KEYS, SHADES } from "./constants";
+import { FAMILIES, KEYS, SHADES, SOUNDS } from "./constants";
 import type { EventMap, HeatMark, MilestoneKey, Roast } from "../types";
 
 /** 65 -> "1:05" */
@@ -758,5 +758,192 @@ export function curveBands(roasts: Roast[], alignFc: boolean): BandGeom | null {
     fallback,
     goodN: good.length,
     restN: rest.length,
+  };
+}
+
+// ---- bean vs. bean: two typical shapes on one shared axis ----
+
+export interface CompareBandSeries {
+  which: 0 | 1;
+  name: string;
+  n: number;
+  medPath: string;
+  ribbonPath: string;
+  fcDot: { x: string; y: string } | null;
+}
+
+export interface CompareBandGeom {
+  a: CompareBandSeries | null;
+  b: CompareBandSeries | null;
+  unit: string;
+  yTicks: { topPct: string; label: string }[];
+  xTicks: { leftPct: string; label: string }[];
+  originPct: string;
+}
+
+/**
+ * One bean's typical shape against another's, on one shared axis — not two
+ * single roasts (RoastDetail already overlays a batch against a sibling) but
+ * the whole profile of one bean against the whole profile of another, the
+ * same median-and-spread the single-bean band uses, so "is this bean just
+ * harder to run even" has an actual answer instead of a guess from memory.
+ */
+export function compareBeanBands(
+  beanA: string,
+  roastsA: Roast[],
+  beanB: string,
+  roastsB: Roast[],
+  alignFc: boolean,
+): CompareBandGeom | null {
+  // One frame built over both, so the axes are shared and the two shapes are
+  // honestly comparable rather than each scaled to its own range.
+  const f = curveFrame([...roastsA, ...roastsB], alignFc);
+  if (!f) return null;
+  const idsA = new Set(roastsA.map((r) => r.id));
+  const idsB = new Set(roastsB.map((r) => r.id));
+  const groupA = f.prepped.filter((p) => idsA.has(p.r.id));
+  const groupB = f.prepped.filter((p) => idsB.has(p.r.id));
+
+  const toSeries = (group: PreppedCurve[], which: 0 | 1, name: string): CompareBandSeries | null => {
+    const s = bandFor(group, f, which, alignFc);
+    return s ? { which, name, n: s.n, medPath: s.medPath, ribbonPath: s.ribbonPath, fcDot: s.fcDot } : null;
+  };
+
+  const a = toSeries(groupA, 0, beanA);
+  const b = toSeries(groupB, 1, beanB);
+  if (!a && !b) return null;
+
+  return { a, b, unit: f.unit, yTicks: f.yTicks, xTicks: f.xTicks, originPct: f.originPct };
+}
+
+// ---- annotations: phases, colour and sound, read onto the same time axis ----
+
+export interface PhaseBand {
+  key: "drying" | "maillard" | "development";
+  leftPct: string;
+  widthPct: string;
+}
+
+export interface TimeMark {
+  /** shade index, or sound name */
+  label: string;
+  idx: number;
+  leftPct: string;
+  /** the median time itself, same domain as the chart (fmtSigned-able). */
+  t: number;
+  /** how many roasts logged it — a mark off one roast isn't "typical". */
+  n: number;
+}
+
+export interface CurveAnnotations {
+  phases: PhaseBand[];
+  /** Typical first-seen point of each bean colour, in time order. */
+  shades: TimeMark[];
+  /** Typical first-heard point of each sound. */
+  sounds: TimeMark[];
+  /** Median seconds between tapping first crack and the snapping setting in. */
+  snapVsFc: number | null;
+  /** Median seconds between first crack and the beans reading Brown. */
+  brownVsFc: number | null;
+}
+
+/** First time each distinct value appears in a roast's observation stream. */
+function firstSeen<T>(obs: { t: number }[], pick: (o: { t: number }) => T | null | undefined) {
+  const out = new Map<T, number>();
+  for (const o of obs) {
+    const v = pick(o);
+    if (v == null) continue;
+    if (!out.has(v)) out.set(v, o.t);
+  }
+  return out;
+}
+
+const median = (xs: number[]): number | null =>
+  xs.length ? percentile([...xs].sort((a, b) => a - b), 0.5) : null;
+
+/**
+ * Phases, colour and sound laid onto the curve's own time axis — the same
+ * alignment and domain the lines use, so a shade dot sits under the part of the
+ * curve where the beans were actually that colour. Everything is a median
+ * across the roasts in view, drawn only where enough of them logged it to be
+ * worth calling typical.
+ */
+export function curveAnnotations(roasts: Roast[], alignFc: boolean): CurveAnnotations | null {
+  const f = curveFrame(roasts, alignFc);
+  if (!f) return null;
+  const offOf = (r: Roast) => (alignFc ? r.events.fc?.t ?? 0 : 0);
+  const MIN = 3; // a "typical" mark needs at least this many roasts behind it
+
+  // phase boundaries, each a median across the roasts that reached it
+  const chargeTs: number[] = [];
+  const yeTs: number[] = [];
+  const fcTs: number[] = [];
+  const offTs: number[] = [];
+  f.prepped.forEach(({ r }) => {
+    const o = offOf(r);
+    chargeTs.push(0 - o);
+    if (r.events.yellowing) yeTs.push(r.events.yellowing.t - o);
+    if (r.events.fc) fcTs.push(r.events.fc.t - o);
+    offTs.push(heatOffAt(r) - o);
+  });
+  const chargeB = median(chargeTs);
+  const yeB = median(yeTs);
+  const fcB = median(fcTs);
+  const offB = median(offTs);
+  const phases: PhaseBand[] = [];
+  const rect = (key: PhaseBand["key"], a: number | null, b: number | null) => {
+    if (a == null || b == null || b <= a) return;
+    phases.push({ key, leftPct: f.X(a).toFixed(2), widthPct: (f.X(b) - f.X(a)).toFixed(2) });
+  };
+  rect("drying", chargeB, yeB);
+  rect("maillard", yeB, fcB);
+  rect("development", fcB, offB);
+
+  // colour: median first-seen of each shade, across roasts that logged it
+  const shadeTs: number[][] = SHADES.map(() => []);
+  const soundTs: Record<string, number[]> = {};
+  const snapGap: number[] = [];
+  const brownGap: number[] = [];
+  f.prepped.forEach(({ r }) => {
+    const o = offOf(r);
+    const obs = r.observations || [];
+    const shadeFirst = firstSeen(obs, (x) => (x as { shade?: number }).shade);
+    shadeFirst.forEach((t, idx) => shadeTs[idx]?.push(t - o));
+    const soundFirst = firstSeen(obs, (x) => (x as { sound?: string }).sound);
+    soundFirst.forEach((t, name) => (soundTs[name] ||= []).push(t - o));
+    // intelligence: these two read against the FC tap, not the aligned axis
+    const fc = r.events.fc?.t;
+    if (fc != null) {
+      const snap = soundFirst.get("Snapping");
+      if (snap != null) snapGap.push(snap - fc);
+      const brown = shadeFirst.get(3);
+      if (brown != null) brownGap.push(brown - fc);
+    }
+  });
+
+  const shades: TimeMark[] = [];
+  shadeTs.forEach((ts, idx) => {
+    const m = median(ts);
+    if (m != null && ts.length >= MIN) shades.push({ label: SHADES[idx].name, idx, leftPct: f.X(m).toFixed(2), t: m, n: ts.length });
+  });
+  shades.sort((a, b) => Number(a.leftPct) - Number(b.leftPct));
+
+  const sounds: TimeMark[] = [];
+  SOUNDS.forEach((name, idx) => {
+    const ts = soundTs[name];
+    const m = ts ? median(ts) : null;
+    if (m != null && ts.length >= MIN) sounds.push({ label: name, idx, leftPct: f.X(m).toFixed(2), t: m, n: ts.length });
+  });
+  sounds.sort((a, b) => Number(a.leftPct) - Number(b.leftPct));
+
+  const snap = snapGap.length >= MIN ? median(snapGap) : null;
+  const brown = brownGap.length >= MIN ? median(brownGap) : null;
+
+  return {
+    phases,
+    shades,
+    sounds,
+    snapVsFc: snap == null ? null : Math.round(snap),
+    brownVsFc: brown == null ? null : Math.round(brown),
   };
 }

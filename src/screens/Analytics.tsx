@@ -1,9 +1,23 @@
 import { useState } from "react";
 import { StaticWheel } from "../components/FlavorWheel";
 import { S, ScreenHeader } from "../components/ui";
-import { avg, curveBands, devPct, devWindow, driftStretches, driftSummary, fmt, lossPct, stackedCurves } from "../lib/calc";
-import { C, FAMILIES, LEVELS, MONO, PHASE, ROAST_TAGS } from "../lib/constants";
+import {
+  avg,
+  compareBeanBands,
+  curveAnnotations,
+  curveBands,
+  devPct,
+  devWindow,
+  driftStretches,
+  driftSummary,
+  fmt,
+  fmtSigned,
+  lossPct,
+  stackedCurves,
+} from "../lib/calc";
+import { C, FAMILIES, LEVELS, MONO, PHASE, ROAST_TAGS, SHADES } from "../lib/constants";
 import { useStore } from "../store";
+import type { Roast } from "../types";
 
 /** How a curve is drawn depends on how the cup turned out. */
 const BANDS = [
@@ -14,6 +28,10 @@ const BANDS = [
 
 /** Band colours line up with the rating bands above: rust, olive, faint. */
 const BAND_C = [C.rust, C.olive, C.faint] as const;
+
+/** Bean-vs-bean colours match RoastDetail's "this"/"other" compare — rust,
+ * compare-blue — so the same colour always means the same thing across the app. */
+const COMPARE_C = [C.rust, C.compare] as const;
 
 /** Lerp between two #rrggbb colours. */
 function lerpHex(a: string, b: string, t: number): string {
@@ -44,18 +62,45 @@ export function Analytics() {
   // history opens on the band — the typical curve — and drops to every-run only
   // when asked. A thin journal opens on every-run, where each line still reads.
   const curveCount = R.filter((r) => r.events?.drop).length;
-  const [shape, setShape] = useState<"all" | "band">(curveCount > 8 ? "band" : "all");
+  const [shape, setShape] = useState<"all" | "band" | "compare">(curveCount > 8 ? "band" : "all");
   // Only meaningful in EVERY RUN — the band is already split by rating.
   const [colorBy, setColorBy] = useState<"rating" | "recency">("rating");
   const [beanFilter, setBeanFilter] = useState<string | null>(null);
+  // Phases and colour are both off by default — real, but not something you
+  // want staring back every time; a toggle each rather than always-on.
+  const [showPhases, setShowPhases] = useState(false);
+  const [showColour, setShowColour] = useState(false);
+  const [cmpA, setCmpA] = useState<string | null>(null);
+  const [cmpB, setCmpB] = useState<string | null>(null);
+  const [soundOpen, setSoundOpen] = useState(false);
+
   const Rf = beanFilter ? R.filter((r) => r.beanName === beanFilter) : R;
   const stack = stackedCurves(Rf, alignFc);
   const bands = curveBands(Rf, alignFc);
+  const annos = curveAnnotations(Rf, alignFc);
+
+  // bean vs. bean — needs at least 3 roasts of each side to call anything
+  // "typical", same floor the single-bean band uses.
+  const byBeanRoasts: Record<string, Roast[]> = {};
+  R.forEach((r) => (byBeanRoasts[r.beanName] ||= []).push(r));
+  const eligibleBeans = Object.entries(byBeanRoasts)
+    .filter(([, rs]) => rs.length >= 3)
+    .map(([name, rs]) => ({ name, n: rs.length }))
+    .sort((a, b) => b.n - a.n);
+  const effA = cmpA && eligibleBeans.some((b) => b.name === cmpA) ? cmpA : eligibleBeans[0]?.name ?? null;
+  const effB =
+    cmpB && eligibleBeans.some((b) => b.name === cmpB) && cmpB !== effA
+      ? cmpB
+      : eligibleBeans.find((b) => b.name !== effA)?.name ?? null;
+  const compareGeom =
+    effA && effB ? compareBeanBands(effA, byBeanRoasts[effA], effB, byBeanRoasts[effB], alignFc) : null;
+
   // Whatever was asked for, never show an empty frame: fall back to the mode
   // that actually has something to draw.
-  const mode: "all" | "band" = shape === "band" && bands ? "band" : "all";
-  // Shared axis source — both modes read the same ticks, origin and unit.
-  const axis = mode === "band" ? bands : stack;
+  const mode: "all" | "band" | "compare" =
+    shape === "compare" && compareGeom ? "compare" : shape === "band" && bands ? "band" : "all";
+  // Shared axis source — every mode reads the same ticks, origin and unit.
+  const axis = mode === "compare" ? compareGeom : mode === "band" ? bands : stack;
   // EVERY RUN draw order: by recency, oldest first so the newest sit on top;
   // otherwise the rating order calc already set (best-rated on top).
   const everyRun = stack ? (colorBy === "recency" ? [...stack.curves].sort((a, b) => a.age - b.age) : stack.curves) : [];
@@ -260,39 +305,38 @@ export function Analytics() {
             </div>
           </div>
 
-          {/* typical band vs every run */}
-          <div style={{ display: "flex", marginTop: 10, borderRadius: 999, border: `1px solid ${C.hair}`, overflow: "hidden", width: "fit-content" }}>
-            {(["band", "all"] as const).map((v) => {
-              const label = v === "band" ? "TYPICAL" : "EVERY RUN";
-              const disabled = v === "band" && !bands;
-              return (
-                <button
-                  key={v}
-                  onClick={() => !disabled && setShape(v)}
-                  disabled={disabled}
-                  style={{
-                    border: "none",
-                    padding: "6px 13px",
-                    fontFamily: MONO,
-                    fontSize: 9.5,
-                    letterSpacing: "0.08em",
-                    fontWeight: 700,
-                    cursor: disabled ? "default" : "pointer",
-                    background: mode === v ? C.olive : "transparent",
-                    color: mode === v ? C.cream : disabled ? C.hair : C.muted,
-                  }}
-                >
-                  {label}
-                </button>
-              );
-            })}
-          </div>
+          {/* typical band, every run, or bean vs bean */}
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 10 }}>
+            <div style={{ display: "flex", borderRadius: 999, border: `1px solid ${C.hair}`, overflow: "hidden", width: "fit-content" }}>
+              {(["band", "all", "compare"] as const).map((v) => {
+                const label = v === "band" ? "TYPICAL" : v === "all" ? "EVERY RUN" : "COMPARE";
+                const disabled = (v === "band" && !bands) || (v === "compare" && !compareGeom);
+                return (
+                  <button
+                    key={v}
+                    onClick={() => !disabled && setShape(v)}
+                    disabled={disabled}
+                    style={{
+                      border: "none",
+                      padding: "6px 13px",
+                      fontFamily: MONO,
+                      fontSize: 9.5,
+                      letterSpacing: "0.08em",
+                      fontWeight: 700,
+                      cursor: disabled ? "default" : "pointer",
+                      background: mode === v ? C.olive : "transparent",
+                      color: mode === v ? C.cream : disabled ? C.hair : C.muted,
+                    }}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
 
-          {/* colour the runs by rating, or by when you roasted them — only in
-              EVERY RUN, since the band is split by rating already */}
-          {mode === "all" ? (
-            <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8 }}>
-              <span style={{ fontFamily: MONO, fontSize: 9, letterSpacing: "0.1em", color: C.faint }}>COLOUR</span>
+            {/* colour the runs by rating, or by when you roasted them — only
+                meaningful in EVERY RUN; the band is split by rating already */}
+            {mode === "all" ? (
               <div style={{ display: "flex", borderRadius: 999, border: `1px solid ${C.hair}`, overflow: "hidden", width: "fit-content" }}>
                 {(["rating", "recency"] as const).map((v) => (
                   <button
@@ -310,15 +354,56 @@ export function Analytics() {
                       color: colorBy === v ? C.cream : C.muted,
                     }}
                   >
-                    {v === "rating" ? "RATING" : "RECENCY"}
+                    {v === "rating" ? "BY RATING" : "BY RECENCY"}
                   </button>
                 ))}
               </div>
+            ) : null}
+          </div>
+
+          {/* layers — phases and bean colour are both real, but not things you
+              want staring back by default; each is its own toggle, and neither
+              applies to a bean-vs-bean comparison */}
+          {mode !== "compare" ? (
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 7, marginTop: 8 }}>
+              <button
+                onClick={() => setShowPhases((v) => !v)}
+                style={{
+                  padding: "5px 11px",
+                  borderRadius: 999,
+                  border: `1px solid ${showPhases ? C.olive : C.hair}`,
+                  background: showPhases ? "#DDE3CC" : C.field,
+                  color: showPhases ? C.oliveDeep : C.muted,
+                  fontSize: 11.5,
+                  fontWeight: 600,
+                  cursor: "pointer",
+                  fontFamily: "inherit",
+                }}
+              >
+                {showPhases ? "✓ " : ""}Phases
+              </button>
+              <button
+                onClick={() => setShowColour((v) => !v)}
+                disabled={!annos || annos.shades.length < 2}
+                style={{
+                  padding: "5px 11px",
+                  borderRadius: 999,
+                  border: `1px solid ${showColour ? C.olive : C.hair}`,
+                  background: showColour ? "#DDE3CC" : C.field,
+                  color: !annos || annos.shades.length < 2 ? C.hair : showColour ? C.oliveDeep : C.muted,
+                  fontSize: 11.5,
+                  fontWeight: 600,
+                  cursor: !annos || annos.shades.length < 2 ? "default" : "pointer",
+                  fontFamily: "inherit",
+                }}
+              >
+                {showColour ? "✓ " : ""}Bean colour
+              </button>
             </div>
           ) : null}
 
           {/* bean filter — isolate one bean, or see them all */}
-          {Object.keys(byBean).length > 1 ? (
+          {mode !== "compare" && Object.keys(byBean).length > 1 ? (
             <div className="noScrollbar" style={{ display: "flex", gap: 6, marginTop: 10, overflowX: "auto", paddingBottom: 2 }}>
               {[{ name: null as string | null, n: R.length }, ...Object.values(byBean).sort((a, b) => b.n - a.n)].map((b) => {
                 const on = beanFilter === b.name;
@@ -346,8 +431,67 @@ export function Analytics() {
             </div>
           ) : null}
 
+          {/* two bean pickers — this bean's typical shape against that one's */}
+          {mode === "compare" ? (
+            <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 10 }}>
+              {([
+                { label: "A", c: C.rust, eff: effA, set: setCmpA },
+                { label: "B", c: C.compare, eff: effB, set: setCmpB },
+              ] as const).map((row) => (
+                <div key={row.label} className="noScrollbar" style={{ display: "flex", alignItems: "center", gap: 6, overflowX: "auto", paddingBottom: 2 }}>
+                  <span
+                    style={{
+                      flexShrink: 0,
+                      width: 18,
+                      height: 18,
+                      borderRadius: "50%",
+                      background: row.c,
+                      color: C.cream,
+                      fontFamily: MONO,
+                      fontSize: 10,
+                      fontWeight: 700,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                    }}
+                  >
+                    {row.label}
+                  </span>
+                  {eligibleBeans.map((b) => {
+                    const on = row.eff === b.name;
+                    return (
+                      <button
+                        key={b.name}
+                        onClick={() => row.set(b.name)}
+                        style={{
+                          flexShrink: 0,
+                          padding: "5px 10px",
+                          borderRadius: 999,
+                          border: `1px solid ${on ? row.c : C.hair}`,
+                          background: on ? row.c : C.field,
+                          color: on ? C.cream : C.ink,
+                          fontSize: 11.5,
+                          cursor: "pointer",
+                          fontFamily: "inherit",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {b.name} <span style={{ opacity: 0.65 }}>×{b.n}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
+              {eligibleBeans.length < 2 ? (
+                <div style={{ fontSize: 11.5, color: C.muted }}>Needs two beans with 3+ roasts each to compare.</div>
+              ) : null}
+            </div>
+          ) : null}
+
           <div style={{ fontSize: 12, color: C.muted, margin: "10px 0 12px", lineHeight: 1.5 }}>
-            {mode === "band" ? (
+            {mode === "compare" ? (
+              <>Each bean's own typical shape, on one shared axis — rust is A, blue is B.</>
+            ) : mode === "band" ? (
               <>
                 The bold line is your typical roast, the shaded band the middle half of them.{" "}
                 {bands!.fallback
@@ -399,6 +543,21 @@ export function Analytics() {
                 overflow: "hidden",
               }}
             >
+              {/* typical phases, shaded behind everything — where drying,
+                  maillard and development usually fall on this axis */}
+              {showPhases && mode !== "compare" && annos?.phases.map((p) => (
+                <div
+                  key={p.key}
+                  style={{
+                    position: "absolute",
+                    top: 0,
+                    bottom: 0,
+                    left: p.leftPct + "%",
+                    width: p.widthPct + "%",
+                    background: PHASE[p.key] + "24",
+                  }}
+                />
+              ))}
               {axis.xTicks.map((t) => (
                 <div
                   key={t.label}
@@ -422,7 +581,24 @@ export function Analytics() {
                 preserveAspectRatio="none"
                 style={{ position: "absolute", inset: 0, width: "100%", height: "100%", overflow: "visible" }}
               >
-                {mode === "band" && bands
+                {mode === "compare" && compareGeom
+                  ? ([compareGeom.a, compareGeom.b].filter(Boolean) as NonNullable<typeof compareGeom.a>[]).map((s) => (
+                      <g key={s.which}>
+                        <path d={s.ribbonPath} style={{ fill: COMPARE_C[s.which], fillOpacity: 0.15, stroke: "none" }} />
+                        <path
+                          d={s.medPath}
+                          style={{
+                            fill: "none",
+                            stroke: COMPARE_C[s.which],
+                            strokeWidth: 2.6,
+                            strokeLinejoin: "round",
+                            strokeLinecap: "round",
+                            vectorEffect: "non-scaling-stroke",
+                          }}
+                        />
+                      </g>
+                    ))
+                  : mode === "band" && bands
                   ? bands.series.map((s) => (
                       <g key={s.band}>
                         <path d={s.ribbonPath} style={{ fill: BAND_C[s.band], fillOpacity: 0.15, stroke: "none" }} />
@@ -458,8 +634,27 @@ export function Analytics() {
                       );
                     })}
               </svg>
-              {/* first-crack dots: one per group's typical FC (band) or one per run */}
-              {mode === "band" && bands
+              {/* first-crack dots: one per group's typical FC (band/compare) or one per run */}
+              {mode === "compare" && compareGeom
+                ? ([compareGeom.a, compareGeom.b].filter(Boolean) as NonNullable<typeof compareGeom.a>[]).map((s) =>
+                    s.fcDot ? (
+                      <span
+                        key={s.which}
+                        style={{
+                          position: "absolute",
+                          left: s.fcDot.x + "%",
+                          top: s.fcDot.y + "%",
+                          transform: "translate(-50%,-50%)",
+                          width: 8,
+                          height: 8,
+                          borderRadius: "50%",
+                          background: COMPARE_C[s.which],
+                          boxShadow: `0 0 0 2px ${C.paperLight}`,
+                        }}
+                      />
+                    ) : null,
+                  )
+                : mode === "band" && bands
                 ? bands.series.map((s) =>
                     s.fcDot ? (
                       <span
@@ -520,8 +715,60 @@ export function Analytics() {
             ))}
           </div>
 
+          {/* typical bean colour across the same axis — where the beans were
+              each shade, aggregated */}
+          {showColour && mode !== "compare" && annos && annos.shades.length > 1 ? (
+            <div style={{ marginLeft: 34, marginTop: 10 }}>
+              <div
+                style={{
+                  position: "relative",
+                  height: 12,
+                  borderRadius: 4,
+                  overflow: "hidden",
+                  border: `1px solid ${C.hair}`,
+                  background: SHADES[annos.shades[0].idx].c,
+                }}
+              >
+                {annos.shades.map((s, i) => {
+                  const next = annos.shades[i + 1];
+                  const left = Number(s.leftPct);
+                  const right = next ? Number(next.leftPct) : 100;
+                  return (
+                    <div
+                      key={s.label}
+                      title={`${s.label} · ${s.n} roasts`}
+                      style={{
+                        position: "absolute",
+                        top: 0,
+                        bottom: 0,
+                        left: left + "%",
+                        width: Math.max(0, right - left) + "%",
+                        background: SHADES[s.idx].c,
+                      }}
+                    />
+                  );
+                })}
+              </div>
+              <div style={{ ...S.mono9, marginTop: 4 }}>typical bean colour</div>
+            </div>
+          ) : null}
+
+
           {/* legend adapts to the mode */}
-          {mode === "band" && bands ? (
+          {mode === "compare" && compareGeom ? (
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "6px 14px", marginTop: 10 }}>
+              {([compareGeom.a, compareGeom.b].filter(Boolean) as NonNullable<typeof compareGeom.a>[]).map((s) => (
+                <span key={s.which} style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 12, color: C.ink }}>
+                  <span style={{ width: 14, height: 0, borderTop: `2.5px solid ${COMPARE_C[s.which]}` }} />
+                  {s.name}
+                </span>
+              ))}
+              <span style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 12, color: C.muted }}>
+                <span style={{ width: 14, height: 9, borderRadius: 2, background: C.faint, opacity: 0.25 }} />
+                middle half
+              </span>
+            </div>
+          ) : mode === "band" && bands ? (
             <div style={{ display: "flex", flexWrap: "wrap", gap: "6px 14px", marginTop: 10 }}>
               {bands.series.map((s) => (
                 <span key={s.band} style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 12, color: C.ink }}>
@@ -571,13 +818,151 @@ export function Analytics() {
           )}
 
           <div style={{ ...S.mono9, marginTop: 8 }}>
-            {mode === "band" && bands
-              ? bands.fallback
-                ? bands.series[0].n + " roasts in " + bands.unit
-                : bands.goodN + " rated 4★+ · " + bands.restN + " lower · in " + bands.unit
-              : stack!.curves.length + " roasts in " + stack!.unit}
-            {axis.skipped ? " · " + axis.skipped + " left out (different unit, or too little logged)" : ""}
+            {mode === "compare" && compareGeom
+              ? (compareGeom.a?.n ?? 0) + " for A · " + (compareGeom.b?.n ?? 0) + " for B · in " + compareGeom.unit
+              : mode === "band" && bands
+                ? bands.fallback
+                  ? bands.series[0].n + " roasts in " + bands.unit
+                  : bands.goodN + " rated 4★+ · " + bands.restN + " lower · in " + bands.unit
+                : stack!.curves.length + " roasts in " + stack!.unit}
+            {"skipped" in axis && axis.skipped ? " · " + axis.skipped + " left out (different unit, or too little logged)" : ""}
           </div>
+        </div>
+      ) : null}
+
+      {/* what you saw & heard, typically — its own card rather than crammed
+          under the curve, where the sound labels had nowhere to go and
+          started overlapping each other */}
+      {annos && (annos.sounds.length || annos.shades.length > 1) ? (
+        <div style={{ ...S.card, marginTop: 12 }}>
+          <button
+            onClick={() => setSoundOpen((v) => !v)}
+            style={{
+              width: "100%",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              border: "none",
+              background: "none",
+              padding: 0,
+              cursor: "pointer",
+              fontFamily: "inherit",
+              textAlign: "left",
+            }}
+          >
+            <span style={S.sectionLabel}>What you saw &amp; heard, typically</span>
+            <span style={{ fontFamily: MONO, fontSize: 11, color: C.olive, fontWeight: 700, flexShrink: 0 }}>
+              {soundOpen ? "HIDE" : "SHOW"}
+            </span>
+          </button>
+
+          {soundOpen ? (
+            <div style={{ marginTop: 12 }}>
+              {(annos.snapVsFc != null || annos.brownVsFc != null) && mode !== "compare" ? (
+                <div
+                  style={{
+                    marginBottom: 14,
+                    paddingLeft: 12,
+                    borderLeft: `2px solid ${C.clayBrew}`,
+                    fontSize: 12.5,
+                    lineHeight: 1.5,
+                    color: C.ink,
+                  }}
+                >
+                  {annos.snapVsFc != null ? (
+                    <div>
+                      You tap first crack{" "}
+                      <strong>
+                        {Math.abs(annos.snapVsFc)}s {annos.snapVsFc >= 0 ? "before" : "after"}
+                      </strong>{" "}
+                      the snapping really sets in.
+                    </div>
+                  ) : null}
+                  {annos.brownVsFc != null ? (
+                    <div style={{ color: C.muted, marginTop: 2 }}>
+                      Beans read brown about {Math.abs(annos.brownVsFc)}s {annos.brownVsFc >= 0 ? "after" : "before"}{" "}
+                      first crack.
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {annos.shades.length > 1 ? (
+                <div style={{ marginBottom: 14 }}>
+                  <div style={{ fontSize: 11, color: C.muted, marginBottom: 6 }}>Bean colour, in order</div>
+                  <div
+                    style={{
+                      position: "relative",
+                      height: 14,
+                      borderRadius: 4,
+                      overflow: "hidden",
+                      border: `1px solid ${C.hair}`,
+                      background: SHADES[annos.shades[0].idx].c,
+                    }}
+                  >
+                    {annos.shades.map((s, i) => {
+                      const next = annos.shades[i + 1];
+                      const left = Number(s.leftPct);
+                      const right = next ? Number(next.leftPct) : 100;
+                      return (
+                        <div
+                          key={s.label}
+                          title={`${s.label} · ${s.n} roasts`}
+                          style={{
+                            position: "absolute",
+                            top: 0,
+                            bottom: 0,
+                            left: left + "%",
+                            width: Math.max(0, right - left) + "%",
+                            background: SHADES[s.idx].c,
+                          }}
+                        />
+                      );
+                    })}
+                  </div>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 10px", marginTop: 6 }}>
+                    {annos.shades.map((s) => (
+                      <span key={s.label} style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 11, color: C.muted }}>
+                        <span style={{ width: 8, height: 8, borderRadius: "50%", background: SHADES[s.idx].c }} />
+                        {s.label} <span style={{ fontFamily: MONO }}>{fmtSigned(s.t)}</span>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
+              {annos.sounds.length ? (
+                <div>
+                  <div style={{ fontSize: 11, color: C.muted, marginBottom: 6 }}>
+                    Typically first heard, {alignFc ? "from first crack" : "from charge"}
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                    {annos.sounds.map((s) => (
+                      <div
+                        key={s.label}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: 10,
+                          padding: "6px 0",
+                          borderBottom: "1px solid rgba(183,175,159,0.35)",
+                        }}
+                      >
+                        <span style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
+                          <span style={{ width: 7, height: 7, borderRadius: "50%", background: C.clayBrew, flexShrink: 0 }} />
+                          {s.label}
+                        </span>
+                        <span style={{ fontFamily: MONO, fontSize: 12, color: C.muted, flexShrink: 0 }}>
+                          {fmtSigned(s.t)} <span style={{ opacity: 0.6 }}>· {s.n}</span>
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       ) : null}
 
