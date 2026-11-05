@@ -633,9 +633,7 @@ function sampleAt(pts: { t: number; w: number }[], t: number): number | null {
   return pts[pts.length - 1].w;
 }
 
-export interface BandSeries {
-  /** 0 = 4★+, 1 = rated lower, 2 = a single all-in band when neither group qualifies. */
-  band: 0 | 1 | 2;
+interface RawBand {
   n: number;
   /** p50 line. */
   medPath: string;
@@ -643,6 +641,11 @@ export interface BandSeries {
   ribbonPath: string;
   /** Where this group's first crack typically lands — null when aligned on FC. */
   fcDot: { x: string; y: string } | null;
+}
+
+export interface BandSeries extends RawBand {
+  /** 0 = 4★+, 1 = rated lower, 2 = a single all-in band when neither group qualifies. */
+  band: 0 | 1 | 2;
 }
 
 export interface BandGeom {
@@ -661,12 +664,7 @@ export interface BandGeom {
 /** How many points across the time domain the band is sampled at. */
 const BAND_STEPS = 56;
 
-function bandFor(
-  group: PreppedCurve[],
-  f: CurveFrame,
-  band: BandSeries["band"],
-  alignFc: boolean,
-): BandSeries | null {
+function bandFor(group: PreppedCurve[], f: CurveFrame, alignFc: boolean): RawBand | null {
   // Under three runs there is no "typical" to speak of, only a couple of lines.
   if (group.length < 3) return null;
   // A grid point needs enough curves still covering it to mean anything — this
@@ -716,7 +714,7 @@ function bandFor(
       }
     }
   }
-  return { band, n: group.length, medPath, ribbonPath, fcDot };
+  return { n: group.length, medPath, ribbonPath, fcDot };
 }
 
 /**
@@ -733,16 +731,16 @@ export function curveBands(roasts: Roast[], alignFc: boolean): BandGeom | null {
   const rest = f.prepped.filter((p) => p.r.rating != null && p.r.rating > 0 && p.r.rating < 4);
 
   const series: BandSeries[] = [];
-  const g = bandFor(good, f, 0, alignFc);
-  if (g) series.push(g);
-  const rs = bandFor(rest, f, 1, alignFc);
-  if (rs) series.push(rs);
+  const g = bandFor(good, f, alignFc);
+  if (g) series.push({ ...g, band: 0 });
+  const rs = bandFor(rest, f, alignFc);
+  if (rs) series.push({ ...rs, band: 1 });
 
   let fallback = false;
   if (!series.length) {
-    const all = bandFor(f.prepped, f, 2, alignFc);
+    const all = bandFor(f.prepped, f, alignFc);
     if (all) {
-      series.push(all);
+      series.push({ ...all, band: 2 });
       fallback = true;
     }
   }
@@ -763,57 +761,53 @@ export function curveBands(roasts: Roast[], alignFc: boolean): BandGeom | null {
 
 // ---- bean vs. bean: two typical shapes on one shared axis ----
 
-export interface CompareBandSeries {
-  which: 0 | 1;
+export interface CompareBandSeries extends RawBand {
+  /** Index into whatever palette the caller is colouring by — not a rating. */
+  which: number;
   name: string;
-  n: number;
-  medPath: string;
-  ribbonPath: string;
-  fcDot: { x: string; y: string } | null;
 }
 
 export interface CompareBandGeom {
-  a: CompareBandSeries | null;
-  b: CompareBandSeries | null;
+  series: CompareBandSeries[];
   unit: string;
   yTicks: { topPct: string; label: string }[];
   xTicks: { leftPct: string; label: string }[];
   originPct: string;
+  /** Beans asked for that didn't have enough roasts to band — not silently dropped. */
+  tooFew: string[];
 }
 
+/** However many beans the chart can still read as distinct lines at once. */
+export const MAX_COMPARE = 8;
+
 /**
- * One bean's typical shape against another's, on one shared axis — not two
- * single roasts (RoastDetail already overlays a batch against a sibling) but
- * the whole profile of one bean against the whole profile of another, the
- * same median-and-spread the single-bean band uses, so "is this bean just
- * harder to run even" has an actual answer instead of a guess from memory.
+ * Several beans' typical shapes on one shared axis — not two single roasts
+ * (RoastDetail already overlays a batch against a sibling) but the whole
+ * profile of one bean against the whole profile of another, or a third, or a
+ * fourth: "is this bean just harder to run even" has an actual answer instead
+ * of a guess from memory, and it scales past a pair once a journal has enough
+ * beans worth asking that about.
  */
-export function compareBeanBands(
-  beanA: string,
-  roastsA: Roast[],
-  beanB: string,
-  roastsB: Roast[],
-  alignFc: boolean,
-): CompareBandGeom | null {
-  // One frame built over both, so the axes are shared and the two shapes are
-  // honestly comparable rather than each scaled to its own range.
-  const f = curveFrame([...roastsA, ...roastsB], alignFc);
+export function compareBeanBands(entries: { name: string; roasts: Roast[] }[], alignFc: boolean): CompareBandGeom | null {
+  const picked = entries.slice(0, MAX_COMPARE);
+  // One frame built over every bean asked for, so the axes are shared and
+  // the shapes are honestly comparable rather than each scaled to its own
+  // range.
+  const f = curveFrame(picked.flatMap((e) => e.roasts), alignFc);
   if (!f) return null;
-  const idsA = new Set(roastsA.map((r) => r.id));
-  const idsB = new Set(roastsB.map((r) => r.id));
-  const groupA = f.prepped.filter((p) => idsA.has(p.r.id));
-  const groupB = f.prepped.filter((p) => idsB.has(p.r.id));
 
-  const toSeries = (group: PreppedCurve[], which: 0 | 1, name: string): CompareBandSeries | null => {
-    const s = bandFor(group, f, which, alignFc);
-    return s ? { which, name, n: s.n, medPath: s.medPath, ribbonPath: s.ribbonPath, fcDot: s.fcDot } : null;
-  };
+  const series: CompareBandSeries[] = [];
+  const tooFew: string[] = [];
+  picked.forEach((e, i) => {
+    const ids = new Set(e.roasts.map((r) => r.id));
+    const group = f.prepped.filter((p) => ids.has(p.r.id));
+    const s = bandFor(group, f, alignFc);
+    if (s) series.push({ ...s, which: i, name: e.name });
+    else tooFew.push(e.name);
+  });
+  if (!series.length) return null;
 
-  const a = toSeries(groupA, 0, beanA);
-  const b = toSeries(groupB, 1, beanB);
-  if (!a && !b) return null;
-
-  return { a, b, unit: f.unit, yTicks: f.yTicks, xTicks: f.xTicks, originPct: f.originPct };
+  return { series, unit: f.unit, yTicks: f.yTicks, xTicks: f.xTicks, originPct: f.originPct, tooFew };
 }
 
 // ---- annotations: phases, colour and sound, read onto the same time axis ----

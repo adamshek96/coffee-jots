@@ -13,6 +13,7 @@ import {
   fmt,
   fmtSigned,
   lossPct,
+  MAX_COMPARE,
   stackedCurves,
 } from "../lib/calc";
 import { C, FAMILIES, LEVELS, MONO, PHASE, ROAST_TAGS, SHADES } from "../lib/constants";
@@ -29,9 +30,12 @@ const BANDS = [
 /** Band colours line up with the rating bands above: rust, olive, faint. */
 const BAND_C = [C.rust, C.olive, C.faint] as const;
 
-/** Bean-vs-bean colours match RoastDetail's "this"/"other" compare — rust,
- * compare-blue — so the same colour always means the same thing across the app. */
-const COMPARE_C = [C.rust, C.compare] as const;
+/**
+ * Bean-vs-bean colours, up to MAX_COMPARE of them — the flavour wheel's own
+ * eight hues, already built as a categorical palette, reused rather than
+ * inventing a second one.
+ */
+const COMPARE_PALETTE = FAMILIES.map((f) => f.c);
 
 /** Lerp between two #rrggbb colours. */
 function lerpHex(a: string, b: string, t: number): string {
@@ -70,16 +74,23 @@ export function Analytics() {
   // want staring back every time; a toggle each rather than always-on.
   const [showPhases, setShowPhases] = useState(false);
   const [showColour, setShowColour] = useState(false);
-  const [cmpA, setCmpA] = useState<string | null>(null);
-  const [cmpB, setCmpB] = useState<string | null>(null);
+  // Selection order doubles as colour order, so re-picking the same bean in a
+  // different slot would reshuffle its colour — tracked as an ordered list,
+  // not a set.
+  const [cmpSel, setCmpSel] = useState<string[]>([]);
   const [soundOpen, setSoundOpen] = useState(false);
+  // Shared by the single bean-filter row and the compare picker — a journal
+  // with more than a handful of beans needs a way to find one by typing
+  // rather than scanning a shelf of chips.
+  const [beanSearch, setBeanSearch] = useState("");
+  const [beanSort, setBeanSort] = useState<"top" | "az">("top");
 
   const Rf = beanFilter ? R.filter((r) => r.beanName === beanFilter) : R;
   const stack = stackedCurves(Rf, alignFc);
   const bands = curveBands(Rf, alignFc);
   const annos = curveAnnotations(Rf, alignFc);
 
-  // bean vs. bean — needs at least 3 roasts of each side to call anything
+  // bean vs. bean — needs at least 3 roasts of a bean to call anything
   // "typical", same floor the single-bean band uses.
   const byBeanRoasts: Record<string, Roast[]> = {};
   R.forEach((r) => (byBeanRoasts[r.beanName] ||= []).push(r));
@@ -87,13 +98,27 @@ export function Analytics() {
     .filter(([, rs]) => rs.length >= 3)
     .map(([name, rs]) => ({ name, n: rs.length }))
     .sort((a, b) => b.n - a.n);
-  const effA = cmpA && eligibleBeans.some((b) => b.name === cmpA) ? cmpA : eligibleBeans[0]?.name ?? null;
-  const effB =
-    cmpB && eligibleBeans.some((b) => b.name === cmpB) && cmpB !== effA
-      ? cmpB
-      : eligibleBeans.find((b) => b.name !== effA)?.name ?? null;
+  // search + sort, applied wherever a bean is being picked from
+  const q = beanSearch.trim().toLowerCase();
+  const pickFrom = (list: { name: string; n: number }[]) =>
+    [...(q ? list.filter((b) => b.name.toLowerCase().includes(q)) : list)].sort((a, b) =>
+      beanSort === "az" ? a.name.localeCompare(b.name) : b.n - a.n,
+    );
+
+  // Defaults to the top two once there's something to default to, but never
+  // fights a selection you've already made — including trimming one down to
+  // zero on purpose.
+  const effSel =
+    cmpSel.length || !eligibleBeans.length
+      ? cmpSel.filter((n) => eligibleBeans.some((b) => b.name === n)).slice(0, MAX_COMPARE)
+      : eligibleBeans.slice(0, 2).map((b) => b.name);
   const compareGeom =
-    effA && effB ? compareBeanBands(effA, byBeanRoasts[effA], effB, byBeanRoasts[effB], alignFc) : null;
+    effSel.length >= 2
+      ? compareBeanBands(
+          effSel.map((name) => ({ name, roasts: byBeanRoasts[name] })),
+          alignFc,
+        )
+      : null;
 
   // Whatever was asked for, never show an empty frame: fall back to the mode
   // that actually has something to draw.
@@ -402,14 +427,75 @@ export function Analytics() {
             </div>
           ) : null}
 
+          {/* search + sort — shared by whichever bean picker is showing below;
+              only worth the space once there's a shelf of beans to dig through */}
+          {Object.keys(byBean).length > 3 ? (
+            <div style={{ display: "flex", gap: 7, marginTop: 10 }}>
+              <input
+                value={beanSearch}
+                onChange={(e) => setBeanSearch(e.target.value)}
+                placeholder="Search beans…"
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  padding: "7px 11px",
+                  borderRadius: 10,
+                  border: `1px solid ${C.hair}`,
+                  background: C.field,
+                  color: C.ink,
+                  fontSize: 12.5,
+                  fontFamily: "inherit",
+                }}
+              />
+              <div style={{ display: "flex", flexShrink: 0, borderRadius: 999, border: `1px solid ${C.hair}`, overflow: "hidden" }}>
+                {(["top", "az"] as const).map((v) => (
+                  <button
+                    key={v}
+                    onClick={() => setBeanSort(v)}
+                    style={{
+                      border: "none",
+                      padding: "0 11px",
+                      fontFamily: MONO,
+                      fontSize: 9.5,
+                      letterSpacing: "0.06em",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                      background: beanSort === v ? C.olive : "transparent",
+                      color: beanSort === v ? C.cream : C.muted,
+                    }}
+                  >
+                    {v === "top" ? "TOP" : "A–Z"}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
           {/* bean filter — isolate one bean, or see them all */}
           {mode !== "compare" && Object.keys(byBean).length > 1 ? (
             <div className="noScrollbar" style={{ display: "flex", gap: 6, marginTop: 10, overflowX: "auto", paddingBottom: 2 }}>
-              {[{ name: null as string | null, n: R.length }, ...Object.values(byBean).sort((a, b) => b.n - a.n)].map((b) => {
+              <button
+                onClick={() => setBeanFilter(null)}
+                style={{
+                  flexShrink: 0,
+                  padding: "6px 11px",
+                  borderRadius: 999,
+                  border: `1px solid ${!beanFilter ? C.olive : C.hair}`,
+                  background: !beanFilter ? C.olive : C.field,
+                  color: !beanFilter ? C.cream : C.ink,
+                  fontSize: 12,
+                  cursor: "pointer",
+                  fontFamily: "inherit",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                All beans <span style={{ opacity: 0.6 }}>×{R.length}</span>
+              </button>
+              {pickFrom(Object.values(byBean)).map((b) => {
                 const on = beanFilter === b.name;
                 return (
                   <button
-                    key={b.name || "all"}
+                    key={b.name}
                     onClick={() => setBeanFilter(b.name)}
                     style={{
                       flexShrink: 0,
@@ -424,73 +510,120 @@ export function Analytics() {
                       whiteSpace: "nowrap",
                     }}
                   >
-                    {b.name ? b.name : "All beans"} <span style={{ opacity: 0.6 }}>×{b.n}</span>
+                    {b.name} <span style={{ opacity: 0.6 }}>×{b.n}</span>
                   </button>
                 );
               })}
+              {q && !pickFrom(Object.values(byBean)).length ? (
+                <span style={{ fontSize: 12, color: C.muted, alignSelf: "center" }}>no match</span>
+              ) : null}
             </div>
           ) : null}
 
-          {/* two bean pickers — this bean's typical shape against that one's */}
+          {/* bean picker — toggle as many as you like, up to MAX_COMPARE, or
+              jump straight to a preset */}
           {mode === "compare" ? (
-            <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 10 }}>
-              {([
-                { label: "A", c: C.rust, eff: effA, set: setCmpA },
-                { label: "B", c: C.compare, eff: effB, set: setCmpB },
-              ] as const).map((row) => (
-                <div key={row.label} className="noScrollbar" style={{ display: "flex", alignItems: "center", gap: 6, overflowX: "auto", paddingBottom: 2 }}>
-                  <span
+            <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 10 }}>
+              <div style={{ display: "flex", gap: 7 }}>
+                <button
+                  onClick={() => setCmpSel(eligibleBeans.slice(0, 4).map((b) => b.name))}
+                  style={{
+                    padding: "5px 11px",
+                    borderRadius: 999,
+                    border: `1px solid ${C.hair}`,
+                    background: C.field,
+                    color: C.olive,
+                    fontSize: 11.5,
+                    fontWeight: 600,
+                    cursor: "pointer",
+                    fontFamily: "inherit",
+                  }}
+                >
+                  Top 4
+                </button>
+                <button
+                  onClick={() => setCmpSel(eligibleBeans.slice(0, MAX_COMPARE).map((b) => b.name))}
+                  style={{
+                    padding: "5px 11px",
+                    borderRadius: 999,
+                    border: `1px solid ${C.hair}`,
+                    background: C.field,
+                    color: C.olive,
+                    fontSize: 11.5,
+                    fontWeight: 600,
+                    cursor: "pointer",
+                    fontFamily: "inherit",
+                  }}
+                >
+                  All{eligibleBeans.length > MAX_COMPARE ? ` (top ${MAX_COMPARE})` : ""}
+                </button>
+                {effSel.length ? (
+                  <button
+                    onClick={() => setCmpSel([])}
                     style={{
-                      flexShrink: 0,
-                      width: 18,
-                      height: 18,
-                      borderRadius: "50%",
-                      background: row.c,
-                      color: C.cream,
-                      fontFamily: MONO,
-                      fontSize: 10,
-                      fontWeight: 700,
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
+                      padding: "5px 11px",
+                      borderRadius: 999,
+                      border: "none",
+                      background: "none",
+                      color: C.muted,
+                      fontSize: 11.5,
+                      textDecoration: "underline",
+                      cursor: "pointer",
+                      fontFamily: "inherit",
                     }}
                   >
-                    {row.label}
-                  </span>
-                  {eligibleBeans.map((b) => {
-                    const on = row.eff === b.name;
-                    return (
-                      <button
-                        key={b.name}
-                        onClick={() => row.set(b.name)}
-                        style={{
-                          flexShrink: 0,
-                          padding: "5px 10px",
-                          borderRadius: 999,
-                          border: `1px solid ${on ? row.c : C.hair}`,
-                          background: on ? row.c : C.field,
-                          color: on ? C.cream : C.ink,
-                          fontSize: 11.5,
-                          cursor: "pointer",
-                          fontFamily: "inherit",
-                          whiteSpace: "nowrap",
-                        }}
-                      >
-                        {b.name} <span style={{ opacity: 0.65 }}>×{b.n}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              ))}
+                    clear
+                  </button>
+                ) : null}
+              </div>
+              <div className="noScrollbar" style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                {pickFrom(eligibleBeans).map((b) => {
+                  const idx = effSel.indexOf(b.name);
+                  const on = idx >= 0;
+                  const atCap = !on && effSel.length >= MAX_COMPARE;
+                  const c = on ? COMPARE_PALETTE[idx % COMPARE_PALETTE.length] : C.hair;
+                  return (
+                    <button
+                      key={b.name}
+                      disabled={atCap}
+                      onClick={() => setCmpSel(on ? effSel.filter((n) => n !== b.name) : [...effSel, b.name])}
+                      style={{
+                        flexShrink: 0,
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 6,
+                        padding: "5px 11px 5px 7px",
+                        borderRadius: 999,
+                        border: `1px solid ${on ? c : C.hair}`,
+                        background: on ? c + "22" : C.field,
+                        color: atCap ? C.hair : C.ink,
+                        fontSize: 11.5,
+                        cursor: atCap ? "default" : "pointer",
+                        fontFamily: "inherit",
+                        whiteSpace: "nowrap",
+                        opacity: atCap ? 0.6 : 1,
+                      }}
+                    >
+                      <span style={{ width: 8, height: 8, borderRadius: "50%", background: on ? c : "transparent", border: `1px solid ${on ? c : C.hair}`, flexShrink: 0 }} />
+                      {b.name} <span style={{ opacity: 0.65 }}>×{b.n}</span>
+                    </button>
+                  );
+                })}
+                {q && !pickFrom(eligibleBeans).length ? (
+                  <span style={{ fontSize: 12, color: C.muted, alignSelf: "center" }}>no match</span>
+                ) : null}
+              </div>
               {eligibleBeans.length < 2 ? (
-                <div style={{ fontSize: 11.5, color: C.muted }}>Needs two beans with 3+ roasts each to compare.</div>
+                <div style={{ fontSize: 11.5, color: C.muted }}>Needs at least two beans with 3+ roasts each to compare.</div>
+              ) : effSel.length === 1 ? (
+                <div style={{ fontSize: 11.5, color: C.muted }}>Pick at least one more to compare against.</div>
               ) : null}
             </div>
           ) : null}
 
           <div style={{ fontSize: 12, color: C.muted, margin: "10px 0 12px", lineHeight: 1.5 }}>
             {mode === "compare" ? (
-              <>Each bean's own typical shape, on one shared axis — rust is A, blue is B.</>
+              <>Each bean's own typical shape, on one shared axis — pick as many as you want to see at once.</>
             ) : mode === "band" ? (
               <>
                 The bold line is your typical roast, the shaded band the middle half of them.{" "}
@@ -582,14 +715,17 @@ export function Analytics() {
                 style={{ position: "absolute", inset: 0, width: "100%", height: "100%", overflow: "visible" }}
               >
                 {mode === "compare" && compareGeom
-                  ? ([compareGeom.a, compareGeom.b].filter(Boolean) as NonNullable<typeof compareGeom.a>[]).map((s) => (
+                  ? compareGeom.series.map((s) => (
                       <g key={s.which}>
-                        <path d={s.ribbonPath} style={{ fill: COMPARE_C[s.which], fillOpacity: 0.15, stroke: "none" }} />
+                        <path
+                          d={s.ribbonPath}
+                          style={{ fill: COMPARE_PALETTE[s.which % COMPARE_PALETTE.length], fillOpacity: 0.15, stroke: "none" }}
+                        />
                         <path
                           d={s.medPath}
                           style={{
                             fill: "none",
-                            stroke: COMPARE_C[s.which],
+                            stroke: COMPARE_PALETTE[s.which % COMPARE_PALETTE.length],
                             strokeWidth: 2.6,
                             strokeLinejoin: "round",
                             strokeLinecap: "round",
@@ -636,7 +772,7 @@ export function Analytics() {
               </svg>
               {/* first-crack dots: one per group's typical FC (band/compare) or one per run */}
               {mode === "compare" && compareGeom
-                ? ([compareGeom.a, compareGeom.b].filter(Boolean) as NonNullable<typeof compareGeom.a>[]).map((s) =>
+                ? compareGeom.series.map((s) =>
                     s.fcDot ? (
                       <span
                         key={s.which}
@@ -648,7 +784,7 @@ export function Analytics() {
                           width: 8,
                           height: 8,
                           borderRadius: "50%",
-                          background: COMPARE_C[s.which],
+                          background: COMPARE_PALETTE[s.which % COMPARE_PALETTE.length],
                           boxShadow: `0 0 0 2px ${C.paperLight}`,
                         }}
                       />
@@ -757,9 +893,9 @@ export function Analytics() {
           {/* legend adapts to the mode */}
           {mode === "compare" && compareGeom ? (
             <div style={{ display: "flex", flexWrap: "wrap", gap: "6px 14px", marginTop: 10 }}>
-              {([compareGeom.a, compareGeom.b].filter(Boolean) as NonNullable<typeof compareGeom.a>[]).map((s) => (
+              {compareGeom.series.map((s) => (
                 <span key={s.which} style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 12, color: C.ink }}>
-                  <span style={{ width: 14, height: 0, borderTop: `2.5px solid ${COMPARE_C[s.which]}` }} />
+                  <span style={{ width: 14, height: 0, borderTop: `2.5px solid ${COMPARE_PALETTE[s.which % COMPARE_PALETTE.length]}` }} />
                   {s.name}
                 </span>
               ))}
@@ -819,13 +955,16 @@ export function Analytics() {
 
           <div style={{ ...S.mono9, marginTop: 8 }}>
             {mode === "compare" && compareGeom
-              ? (compareGeom.a?.n ?? 0) + " for A · " + (compareGeom.b?.n ?? 0) + " for B · in " + compareGeom.unit
+              ? compareGeom.series.map((s) => s.name + " ×" + s.n).join(" · ") + " · in " + compareGeom.unit
               : mode === "band" && bands
                 ? bands.fallback
                   ? bands.series[0].n + " roasts in " + bands.unit
                   : bands.goodN + " rated 4★+ · " + bands.restN + " lower · in " + bands.unit
                 : stack!.curves.length + " roasts in " + stack!.unit}
             {"skipped" in axis && axis.skipped ? " · " + axis.skipped + " left out (different unit, or too little logged)" : ""}
+            {mode === "compare" && compareGeom && compareGeom.tooFew.length
+              ? " · " + compareGeom.tooFew.join(", ") + " left out (not enough roasts logged yet)"
+              : ""}
           </div>
         </div>
       ) : null}
