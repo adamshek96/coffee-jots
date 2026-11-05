@@ -3,6 +3,7 @@ import { Stamp } from "../components/Stamp";
 import { S, ScreenHeader } from "../components/ui";
 import { avg, devPct, fmt, lossPct, originStamps, stampify } from "../lib/calc";
 import { C, FAMILIES, GHOST_ORIGINS, MONO } from "../lib/constants";
+import { COFFEE_BELT_REGIONS, ORIGIN_LORE } from "../lib/originLore";
 import { useStore } from "../store";
 
 const DYS = [-4, 10, -10, 6, -2, 12];
@@ -17,6 +18,8 @@ export function Passport() {
   // earned — everything the journal actually knows about that origin was
   // still locked up in Analytics. Tapping it is where that data belongs.
   const [openOrigin, setOpenOrigin] = useState<string | null>(null);
+  // last-tapped stop on the coffee-belt diagram below, named back to you
+  const [beltLabel, setBeltLabel] = useState<string | null>(null);
   const originRoasts = openOrigin
     ? st.roasts.filter((r) => (r.origin || "").trim().toLowerCase() === openOrigin.toLowerCase())
     : [];
@@ -42,6 +45,49 @@ export function Passport() {
     .filter((x): x is { f: (typeof FAMILIES)[number]; a: number } => x.a != null)
     .sort((x, y) => y.a - x.a)
     .slice(0, 2);
+
+  const lore = openOrigin ? ORIGIN_LORE[openOrigin.toLowerCase()] : undefined;
+
+  // where you've actually been, placed on the real belt coffee grows in. Any
+  // origin in your journal that isn't on the curated route still shows up —
+  // just grouped on its own rather than silently dropped.
+  const curatedLower = new Set(COFFEE_BELT_REGIONS.flatMap((r) => r.origins.map((o) => o.toLowerCase())));
+  const elsewhere = stamps.map((s) => s.origin).filter((o) => !curatedLower.has(o.toLowerCase()));
+  const beltRegions = elsewhere.length ? [...COFFEE_BELT_REGIONS, { label: "ELSEWHERE", origins: elsewhere }] : COFFEE_BELT_REGIONS;
+
+  // small, honest superlatives pulled from your own stamps — only the ones
+  // the data actually supports, nothing padded in to fill space
+  const originStats = stamps.map((s) => {
+    const rs = st.roasts.filter((r) => (r.origin || "").trim().toLowerCase() === s.origin.toLowerCase());
+    const rr = rs.map((r) => r.rating).filter((x): x is number => !!x);
+    return {
+      origin: s.origin,
+      count: rs.length,
+      avgRating: avg(rr),
+      ratingSpread: rr.length > 1 ? Math.max(...rr) - Math.min(...rr) : null,
+      ratingN: rr.length,
+      avgDuration: avg(rs.map((r) => r.durationSec).filter((x): x is number => !!x)),
+    };
+  });
+  const discoveries: string[] = [];
+  if (stamps.length >= 2) {
+    const rated = originStats.filter((o) => o.avgRating != null).sort((a, b) => b.avgRating! - a.avgRating!);
+    if (rated.length >= 2 && rated[0].avgRating! > rated[1].avgRating!) {
+      discoveries.push(`Highest-rated stop: ${rated[0].origin}, averaging ${rated[0].avgRating!.toFixed(1)}★ across ${rated[0].ratingN} roast${rated[0].ratingN === 1 ? "" : "s"}.`);
+    }
+    const mostVisited = [...originStats].sort((a, b) => b.count - a.count);
+    if (mostVisited.length >= 2 && mostVisited[0].count > mostVisited[1].count) {
+      discoveries.push(`Most visited: ${mostVisited[0].origin}, ${mostVisited[0].count} roasts and counting.`);
+    }
+    const consistent = originStats.filter((o) => o.ratingN >= 3 && o.ratingSpread != null).sort((a, b) => a.ratingSpread! - b.ratingSpread!);
+    if (consistent.length && consistent[0].ratingSpread! <= 1) {
+      discoveries.push(`Most consistent: ${consistent[0].origin} never strayed more than ${consistent[0].ratingSpread}★ across ${consistent[0].ratingN} rated roasts.`);
+    }
+    const longest = originStats.filter((o) => o.avgDuration != null).sort((a, b) => b.avgDuration! - a.avgDuration!);
+    if (longest.length >= 2 && longest[0].avgDuration! > longest[1].avgDuration! + 60) {
+      discoveries.push(`Slowest stop: ${longest[0].origin} runs ${fmt(longest[0].avgDuration!)} on average.`);
+    }
+  }
 
   return (
     <div>
@@ -79,6 +125,78 @@ export function Passport() {
         </div>
         <div style={{ fontSize: 12, color: C.muted }}>A stamp for every bean origin you've roasted.</div>
       </div>
+
+      {/* coffee belt — the real equatorial band coffee grows in, your stops
+          placed along it in true west-to-east order. Not a map you pan and
+          zoom; a diagram, in the same ink as everything else here. */}
+      <div style={{ ...S.card, marginTop: 12, animation: "cjSlideUp 400ms cubic-bezier(0.22, 0.61, 0.36, 1)", animationDelay: "60ms" }}>
+        <div style={{ ...S.sectionLabel, textAlign: "center" }}>The coffee belt</div>
+        <div style={{ fontSize: 11.5, color: C.muted, textAlign: "center", marginTop: 3 }}>
+          Roughly true to the globe — Americas, then Africa, then Asia. Tap a stop.
+        </div>
+        <div style={{ fontFamily: MONO, fontSize: 12.5, fontWeight: 700, textAlign: "center", color: C.ink, margin: "10px 0 2px", minHeight: 16 }}>
+          {beltLabel || " "}
+        </div>
+        <div style={{ overflowX: "auto", paddingBottom: 2, marginTop: 6 }}>
+          <div style={{ display: "flex", alignItems: "flex-end", minWidth: "min-content", padding: "0 6px 4px" }}>
+            {beltRegions.map((region, ri) => (
+              <div key={region.label} style={{ display: "flex", alignItems: "flex-end" }}>
+                {ri > 0 ? <div style={{ width: 1, height: 22, background: C.hair, margin: "0 10px" }} /> : null}
+                <div style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
+                  <div style={{ fontFamily: MONO, fontSize: 8, letterSpacing: "0.1em", color: C.faint, marginBottom: 8, whiteSpace: "nowrap" }}>
+                    {region.label}
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center" }}>
+                    {region.origins.map((name, i) => {
+                      const isEarned = earned.has(name.toLowerCase());
+                      const wanted = st.settings.wishlist.indexOf(name) >= 0;
+                      return (
+                        <div key={name} style={{ display: "flex", alignItems: "center" }}>
+                          {i > 0 ? <div style={{ width: 14, height: 1, background: C.hair, flexShrink: 0 }} /> : null}
+                          <button
+                            onClick={() => {
+                              // toggleWishlist flips it, so the caption has to describe
+                              // where it's headed, not the state the click just left
+                              setBeltLabel(name + (isEarned ? "" : !wanted ? " — on your list" : " — not roasted yet"));
+                              if (isEarned) setOpenOrigin(openOrigin?.toLowerCase() === name.toLowerCase() ? null : name);
+                              else toggleWishlist(name);
+                            }}
+                            className="press"
+                            style={{
+                              width: isEarned ? 14 : 10,
+                              height: isEarned ? 14 : 10,
+                              borderRadius: "50%",
+                              border: `2px solid ${isEarned ? C.olive : wanted ? C.rust : C.hair}`,
+                              background: isEarned ? C.olive : wanted ? C.rust + "33" : "transparent",
+                              padding: 0,
+                              cursor: "pointer",
+                              flexShrink: 0,
+                            }}
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* discoveries — small, honest superlatives pulled from your own stamps.
+          Only shows up once there's enough data to actually say something. */}
+      {discoveries.length ? (
+        <div style={{ ...S.card, marginTop: 12, animation: "cjSlideUp 400ms cubic-bezier(0.22, 0.61, 0.36, 1)", animationDelay: "120ms" }}>
+          <div style={{ ...S.sectionLabel, marginBottom: 10 }}>Discoveries</div>
+          {discoveries.map((d, i) => (
+            <div key={i} style={{ display: "flex", gap: 8, fontSize: 12.5, color: C.ink, lineHeight: 1.45, marginTop: i ? 8 : 0 }}>
+              <span style={{ color: C.rust, flexShrink: 0 }}>✦</span>
+              <span>{d}</span>
+            </div>
+          ))}
+        </div>
+      ) : null}
 
       {/* stamp page */}
       <div
@@ -189,6 +307,23 @@ export function Passport() {
                   {f.name} {a.toFixed(1)}
                 </span>
               ))}
+            </div>
+          ) : null}
+
+          {/* what the journal knows about this place, beyond your own roasts
+              there — curated and bundled, not fetched; see originLore.ts */}
+          {lore ? (
+            <div style={{ marginTop: 14, paddingTop: 12, borderTop: `1px solid ${C.hair}` }}>
+              <div style={{ ...S.sectionLabel, marginBottom: 6 }}>Field notes</div>
+              <div style={{ fontSize: 13, lineHeight: 1.45, color: C.ink, fontWeight: 600 }}>{lore.hook}</div>
+              <ul style={{ margin: "8px 0 0", padding: 0, listStyle: "none" }}>
+                {lore.notes.map((n, i) => (
+                  <li key={i} style={{ display: "flex", gap: 7, fontSize: 12, color: C.muted, lineHeight: 1.4, marginTop: i ? 6 : 0 }}>
+                    <span style={{ color: C.rust, flexShrink: 0 }}>·</span>
+                    <span>{n}</span>
+                  </li>
+                ))}
+              </ul>
             </div>
           ) : null}
         </div>
