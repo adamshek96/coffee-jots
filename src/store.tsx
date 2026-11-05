@@ -158,7 +158,7 @@ export interface Store {
   flash: (msg: string) => void;
   dev: (id?: string) => Device;
   devSnap: (d: Device) => DevSnap;
-  nextBatch: (beanName: string) => number;
+  nextBatch: () => number;
   tap: (key: MilestoneKey) => void;
   patchA: (p: Partial<ActiveRoast>) => void;
   addObservation: (patch: { shade?: number; sound?: string }) => void;
@@ -289,8 +289,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const nextBatch = useCallback((beanName: string): number => {
-    const b = ref.current.roasts.filter((r) => r.beanName === beanName).map((r) => r.batch || 0);
+  /**
+   * One counter for the whole journal, not one per bean. A roaster's batch
+   * log runs in the order things actually went in the machine — batch 9 was
+   * the ninth thing you roasted, whatever it was — and this journal's own
+   * data already behaves that way: every batch number appears exactly once
+   * across every bean, in the order roasted, because that's the order
+   * they were logged in. The old per-bean count just never matched it.
+   *
+   * Always derived from what's actually in `roasts` right now, so a deleted
+   * roast's number is never counted — there's no separate ledger to fall out
+   * of sync with reality.
+   */
+  const nextBatch = useCallback((): number => {
+    const b = ref.current.roasts.map((r) => r.batch || 0);
     return (b.length ? Math.max(...b) : 0) + 1;
   }, []);
 
@@ -473,7 +485,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       process: bean.process,
       beanDesc: bean.desc || "",
       greenWeight: g,
-      batch: s.setupBatch != null ? s.setupBatch : nextBatch(bean.name),
+      batch: s.setupBatch != null ? s.setupBatch : nextBatch(),
       ghost,
       device: D,
       deviceName: D.name,

@@ -11,7 +11,9 @@ export function NewRoast() {
 
   const picked = st.beans.find((b) => b.id === st.setupBeanId);
   const bName = st.setupMode === "pick" ? (picked ? picked.name : "") : st.setupName.trim();
-  const autoBatch = bName ? nextBatch(bName) : 1;
+  // One counter for the whole journal — doesn't depend on which bean you've
+  // picked, so it's safe to compute before you've even picked one.
+  const autoBatch = nextBatch();
   const batchVal = st.setupBatch != null ? st.setupBatch : autoBatch;
   // batches of this bean you could follow, best-rated first
   const priorRoasts = bName
@@ -246,9 +248,7 @@ export function NewRoast() {
           <span style={{ fontSize: 12, color: C.muted }}>
             {st.setupBatch != null
               ? "Set by hand · auto would be " + autoBatch
-              : bName
-                ? "Auto — batch " + autoBatch + " of " + bName
-                : "Auto — first batch of a new bean"}
+              : "Auto — the next one in your journal, whatever bean it is"}
           </span>
           <button
             onClick={() => set({ setupBatch: null })}
