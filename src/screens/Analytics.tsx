@@ -16,9 +16,22 @@ import {
   MAX_COMPARE,
   stackedCurves,
 } from "../lib/calc";
+import type { DriftStretch } from "../lib/calc";
 import { C, FAMILIES, LEVELS, MONO, PHASE, ROAST_TAGS, SHADES } from "../lib/constants";
 import { useStore } from "../store";
 import type { Roast } from "../types";
+
+type DriftMechanism = DriftStretch["mechanism"];
+/** Rust for real drift — the thing actually worth asking about. Settling
+ * reads as expected and quiet; unresolved is explicitly uncertain, not a
+ * third kind of verdict. */
+const MECH_C: Record<DriftMechanism, string> = { drift: C.rust, unresolved: C.muted, settling: C.olive, flat: C.hair };
+const MECH_LABEL: Record<DriftMechanism, string> = {
+  drift: "Real drift — nothing touched nearby",
+  unresolved: "Unclear — logged too far apart to tell",
+  settling: "Settling — right after you moved it",
+  flat: "Flat",
+};
 
 /** How a curve is drawn depends on how the cup turned out. */
 const BANDS = [
@@ -1146,72 +1159,115 @@ export function Analytics() {
         <div style={{ ...S.card, marginTop: 12 }}>
           <div style={{ ...S.sectionLabel, marginBottom: 4 }}>Does the heat hold?</div>
           <div style={{ fontSize: 12, color: C.muted, marginBottom: 12, lineHeight: 1.5 }}>
-            Every stretch where the dial sat still for 45s or more — the only windows where a watts change is the
-            machine, not your hand.
+            Every stretch where the dial sat still for 45s or more, split by what actually explains the watts moving.
+            Tap a batch to open it.
           </div>
           {([
             { label: "Before first crack", list: beforeFc, sum: sumBefore },
             { label: "During development", list: inDev, sum: sumDev },
-          ] as const).map(({ label, list, sum }) =>
-            sum.n ? (
-              <div key={label} style={{ marginBottom: 14 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 6 }}>
-                  <span style={{ fontSize: 13, fontWeight: 600 }}>{label}</span>
-                  <span style={{ fontFamily: MONO, fontSize: 11, color: C.muted }}>
-                    {sum.n} held stretch{sum.n === 1 ? "" : "es"} · median {sum.medianDelta >= 0 ? "+" : ""}
-                    {sum.medianDelta}W
-                  </span>
+          ] as const).map(({ label, list, sum }) => {
+            if (!sum.n) return null;
+            const byMech: Record<DriftMechanism, typeof list> = { drift: [], unresolved: [], settling: [], flat: [] };
+            list.forEach((s) => byMech[s.mechanism].push(s));
+            const real = byMech.drift.length;
+            const unclear = byMech.unresolved.length;
+            const settling = byMech.settling.length;
+            const flat = byMech.flat.length;
+            return (
+              <div key={label} style={{ marginBottom: 16 }}>
+                <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 3 }}>{label}</div>
+                <div style={{ fontSize: 12, color: C.muted, marginBottom: 9, lineHeight: 1.5 }}>
+                  {real === 0 ? (
+                    <>
+                      <strong style={{ color: C.ink }}>No real drift</strong> in {sum.n} held stretch{sum.n === 1 ? "" : "es"}.
+                      {settling ? ` ${settling} ${settling === 1 ? "was" : "were"} just the dial catching up to itself.` : ""}
+                      {unclear ? ` ${unclear} ${unclear === 1 ? "is" : "are"} unclear.` : ""}
+                    </>
+                  ) : (
+                    <>
+                      <strong style={{ color: C.rust }}>
+                        {real} of {sum.n}
+                      </strong>{" "}
+                      moved with nothing touched nearby{unclear ? ", plus " + unclear + " too far apart to tell" : ""}.
+                    </>
+                  )}
                 </div>
-                <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-                  {list
-                    .slice()
-                    .sort((a, b) => a.batch - b.batch)
-                    .map((s, i) => {
-                      const w = (Math.abs(s.delta) / driftMax) * 50;
-                      const fell = s.delta < -5;
-                      const rose = s.delta > 5;
-                      return (
-                        <div key={i} style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                          <span style={{ width: 28, flexShrink: 0, fontFamily: MONO, fontSize: 9.5, color: C.faint, textAlign: "right" }}>
-                            B{s.batch}
-                          </span>
-                          <div style={{ flex: 1, position: "relative", height: 10 }}>
-                            <div style={{ position: "absolute", left: "50%", top: 0, bottom: 0, width: 1, background: C.hair }} />
-                            <div
-                              style={{
-                                position: "absolute",
-                                top: 1,
-                                height: 8,
-                                borderRadius: 2,
-                                background: fell ? C.rust : rose ? C.compare : C.hair,
-                                left: s.delta < 0 ? `calc(50% - ${w}%)` : "50%",
-                                width: w + "%",
-                              }}
-                            />
-                          </div>
-                          <span
-                            style={{
-                              width: 38,
-                              flexShrink: 0,
-                              fontFamily: MONO,
-                              fontSize: 9.5,
-                              textAlign: "right",
-                              color: fell ? C.rust : rose ? C.compare : C.muted,
-                            }}
-                          >
-                            {s.delta >= 0 ? "+" : ""}
-                            {s.delta}W
-                          </span>
-                        </div>
-                      );
-                    })}
-                </div>
-                <div style={{ ...S.mono9, marginTop: 6 }}>
-                  fell {sum.fell} · flat {sum.flat} · rose {sum.rose}
-                </div>
+                {(["drift", "unresolved", "settling"] as const).map((m) =>
+                  byMech[m].length ? (
+                    <div key={m} style={{ marginBottom: 9 }}>
+                      <div
+                        style={{
+                          fontFamily: MONO,
+                          fontSize: 9.5,
+                          letterSpacing: "0.06em",
+                          color: MECH_C[m],
+                          marginBottom: 4,
+                          textTransform: "uppercase",
+                        }}
+                      >
+                        {MECH_LABEL[m]} · {byMech[m].length}
+                      </div>
+                      <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+                        {byMech[m]
+                          .slice()
+                          .sort((a, b) => a.batch - b.batch)
+                          .map((s, i) => {
+                            const w = (Math.abs(s.delta) / driftMax) * 50;
+                            return (
+                              <button
+                                key={i}
+                                onClick={() => set({ detailId: s.roastId, compareId: null, screen: "detail" })}
+                                className="pressS"
+                                style={{
+                                  display: "flex",
+                                  alignItems: "center",
+                                  gap: 6,
+                                  border: "none",
+                                  background: "none",
+                                  padding: 0,
+                                  cursor: "pointer",
+                                  width: "100%",
+                                  fontFamily: "inherit",
+                                  textAlign: "left",
+                                }}
+                              >
+                                <span style={{ width: 28, flexShrink: 0, fontFamily: MONO, fontSize: 9.5, color: C.faint, textAlign: "right" }}>
+                                  B{s.batch}
+                                </span>
+                                <div style={{ flex: 1, position: "relative", height: 10 }}>
+                                  <div style={{ position: "absolute", left: "50%", top: 0, bottom: 0, width: 1, background: C.hair }} />
+                                  <div
+                                    style={{
+                                      position: "absolute",
+                                      top: 1,
+                                      height: 8,
+                                      borderRadius: 2,
+                                      background: MECH_C[m],
+                                      opacity: m === "unresolved" ? 0.4 : 1,
+                                      left: s.delta < 0 ? `calc(50% - ${w}%)` : "50%",
+                                      width: w + "%",
+                                    }}
+                                  />
+                                </div>
+                                <span style={{ width: 38, flexShrink: 0, fontFamily: MONO, fontSize: 9.5, textAlign: "right", color: MECH_C[m] }}>
+                                  {s.delta >= 0 ? "+" : ""}
+                                  {s.delta}W
+                                </span>
+                              </button>
+                            );
+                          })}
+                      </div>
+                    </div>
+                  ) : null,
+                )}
+                {flat ? (
+                  <div style={S.mono9}>
+                    {flat} held exactly steady (±5W) — nothing there to explain.
+                  </div>
+                ) : null}
               </div>
-            ) : null,
-          )}
+            );
+          })}
         </div>
       ) : null}
 

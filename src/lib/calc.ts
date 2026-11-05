@@ -366,7 +366,31 @@ export interface DriftStretch {
   delta: number;
   perMin: number;
   phase: "before" | "development";
+  /**
+   * Flat: inside the noise band, nothing worth explaining. Settling: the
+   * change landed within SETTLE_WINDOW of the hold's own start — which is
+   * always the moment right after a dial move — so it reads as the element
+   * still catching up to what you just did, not something separate from it.
+   * Drift: the change showed up later in the hold, with nothing touched in
+   * between — the part that's actually unexplained. Unresolved: looks like
+   * drift, but the next mark after the hold started didn't land until past
+   * SETTLE_WINDOW — there's no reading inside the window to actually confirm
+   * it wasn't just settling that you happened not to catch. Called out rather
+   * than folded into "drift", since that would be claiming more precision
+   * than two marks a few minutes apart can honestly give.
+   */
+  mechanism: "flat" | "settling" | "drift" | "unresolved";
 }
+
+/**
+ * How long after landing on a dial a watts change still counts as "catching
+ * up" rather than "drifting on its own." Generous on purpose: a resistive
+ * element doesn't snap to a new setting instantly, and every mark here also
+ * carries however long it took to actually turn the dial, read the meter and
+ * press the button on the phone — a human couple of seconds at the fastest,
+ * not a mysterious couple of seconds against the machine's account.
+ */
+const SETTLE_WINDOW = 30;
 
 /**
  * Every stretch of a roast where the dial sat still for at least 45 seconds —
@@ -412,6 +436,24 @@ export function driftStretches(roasts: Roast[]): DriftStretch[] {
             ? "before"
             : null;
         if (phase) {
+          const delta = pts[end].watts - pts[i].watts;
+          // Where the split between "settling" and "drift" falls: the last
+          // reading still inside the settle window, or the start itself if
+          // even the very next reading has already moved past it — in which
+          // case there's no mark inside the window at all, and the split is
+          // unresolved rather than a real measurement.
+          let k = i;
+          while (k + 1 <= end && pts[k + 1].t - pts[i].t <= SETTLE_WINDOW) k++;
+          const settleDelta = pts[k].watts - pts[i].watts;
+          const driftDelta = pts[end].watts - pts[k].watts;
+          const mechanism: DriftStretch["mechanism"] =
+            Math.abs(delta) <= FLAT_BAND
+              ? "flat"
+              : k === i
+                ? "unresolved"
+                : Math.abs(driftDelta) > Math.abs(settleDelta)
+                  ? "drift"
+                  : "settling";
           out.push({
             roastId: r.id,
             batch: r.batch || 1,
@@ -420,9 +462,10 @@ export function driftStretches(roasts: Roast[]): DriftStretch[] {
             endT: pts[end].t,
             startW: pts[i].watts,
             endW: pts[end].watts,
-            delta: pts[end].watts - pts[i].watts,
-            perMin: ((pts[end].watts - pts[i].watts) / span) * 60,
+            delta,
+            perMin: (delta / span) * 60,
             phase,
+            mechanism,
           });
         }
       }
