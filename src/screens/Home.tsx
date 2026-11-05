@@ -15,6 +15,11 @@ export function Home() {
   const store = useStore();
   const { st, set, exportJournal, importJournal, savedAt } = store;
   const [dbSize, setDbSize] = useState("—");
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [filterBean, setFilterBean] = useState<string | null>(null);
+  // minimum stars, 0 = any
+  const [filterRating, setFilterRating] = useState(0);
+  const [filterLevel, setFilterLevel] = useState<string | null>(null);
 
   useEffect(() => {
     void storageEstimate().then(setDbSize);
@@ -73,9 +78,20 @@ export function Home() {
     : [stampify({ origin: "Ethiopia" }, 0, 54, true, 0, 0)];
 
   const q = st.q.trim().toLowerCase();
-  const filtered = roasts.filter(
-    (r) => !q || (r.beanName + " " + (r.origin || "") + " " + (r.roastLevel || "")).toLowerCase().includes(q),
-  );
+  const filtered = roasts.filter((r) => {
+    if (filterBean && r.beanName !== filterBean) return false;
+    if (filterRating && (r.rating || 0) < filterRating) return false;
+    if (filterLevel && r.roastLevel !== filterLevel) return false;
+    if (!q) return true;
+    // "14" or "b14" finds batch 14 — the thing you're actually searching for
+    // half the time, which plain bean/origin/level text never used to catch.
+    const hay = (r.beanName + " " + (r.origin || "") + " " + (r.roastLevel || "") + " b" + (r.batch || 1))
+      .toLowerCase();
+    return hay.includes(q);
+  });
+  const activeFilterCount = (filterBean ? 1 : 0) + (filterRating ? 1 : 0) + (filterLevel ? 1 : 0);
+  const filterBeanOptions = Object.keys(bc).sort((x, y) => bc[y] - bc[x]);
+  const filterLevelOptions = LEVELS.filter((L) => roasts.some((r) => r.roastLevel === L.name));
 
   // weekly backup nudge: roasted in the last week, but no export for 7+ days
   const lastRoast = roasts[0]?.finishedAt || roasts[0]?.createdAt || 0;
@@ -534,17 +550,196 @@ export function Home() {
 
       {/* roast log */}
       <div style={{ ...S.sectionLabel, margin: "22px 0 10px" }}>Roast log</div>
-      <input
-        value={st.q}
-        onChange={(e) => set({ q: e.target.value })}
-        placeholder="Search your roasts…"
-        style={{ ...S.input, marginBottom: 12 }}
-      />
+      <div style={{ display: "flex", gap: 8, marginBottom: filtersOpen ? 10 : 12 }}>
+        <input
+          value={st.q}
+          onChange={(e) => set({ q: e.target.value })}
+          placeholder="Search your roasts, or a batch number…"
+          style={{ ...S.input, flex: 1, minWidth: 0 }}
+        />
+        {roasts.length > 3 ? (
+          <button
+            onClick={() => setFiltersOpen((v) => !v)}
+            className="pressS"
+            style={{
+              flexShrink: 0,
+              padding: "0 14px",
+              borderRadius: 11,
+              border: `1px solid ${activeFilterCount || filtersOpen ? C.olive : C.hair}`,
+              background: activeFilterCount ? C.olive : filtersOpen ? "#DDE3CC" : C.field,
+              color: activeFilterCount ? C.cream : C.ink,
+              fontSize: 13,
+              fontWeight: 600,
+              cursor: "pointer",
+              fontFamily: "inherit",
+              whiteSpace: "nowrap",
+            }}
+          >
+            Filters{activeFilterCount ? ` (${activeFilterCount})` : ""}
+          </button>
+        ) : null}
+      </div>
+
+      {filtersOpen ? (
+        <div style={{ ...S.card, marginBottom: 12, display: "flex", flexDirection: "column", gap: 12 }}>
+          <div>
+            <div style={{ ...S.mono9, marginBottom: 7 }}>BEAN</div>
+            <div className="noScrollbar" style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 2 }}>
+              <button
+                onClick={() => setFilterBean(null)}
+                style={{
+                  flexShrink: 0,
+                  padding: "6px 11px",
+                  borderRadius: 999,
+                  border: `1px solid ${!filterBean ? C.olive : C.hair}`,
+                  background: !filterBean ? C.olive : C.field,
+                  color: !filterBean ? C.cream : C.ink,
+                  fontSize: 12,
+                  cursor: "pointer",
+                  fontFamily: "inherit",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Any
+              </button>
+              {filterBeanOptions.map((name) => {
+                const on = filterBean === name;
+                return (
+                  <button
+                    key={name}
+                    onClick={() => setFilterBean(on ? null : name)}
+                    style={{
+                      flexShrink: 0,
+                      padding: "6px 11px",
+                      borderRadius: 999,
+                      border: `1px solid ${on ? C.olive : C.hair}`,
+                      background: on ? C.olive : C.field,
+                      color: on ? C.cream : C.ink,
+                      fontSize: 12,
+                      cursor: "pointer",
+                      fontFamily: "inherit",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {name} <span style={{ opacity: 0.6 }}>×{bc[name]}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div>
+            <div style={{ ...S.mono9, marginBottom: 7 }}>RATING, AT LEAST</div>
+            <div style={{ display: "flex", gap: 6 }}>
+              {[0, 3, 4, 5].map((n) => {
+                const on = filterRating === n;
+                return (
+                  <button
+                    key={n}
+                    onClick={() => setFilterRating(n)}
+                    style={{
+                      flex: 1,
+                      padding: "7px 4px",
+                      borderRadius: 999,
+                      border: `1px solid ${on ? C.olive : C.hair}`,
+                      background: on ? C.olive : C.field,
+                      color: on ? C.cream : C.ink,
+                      fontSize: 12,
+                      fontWeight: 600,
+                      cursor: "pointer",
+                      fontFamily: "inherit",
+                    }}
+                  >
+                    {n === 0 ? "Any" : n + "★+"}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {filterLevelOptions.length > 1 ? (
+            <div>
+              <div style={{ ...S.mono9, marginBottom: 7 }}>ROAST LEVEL</div>
+              <div className="noScrollbar" style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 2 }}>
+                <button
+                  onClick={() => setFilterLevel(null)}
+                  style={{
+                    flexShrink: 0,
+                    padding: "6px 11px",
+                    borderRadius: 999,
+                    border: `1px solid ${!filterLevel ? C.olive : C.hair}`,
+                    background: !filterLevel ? C.olive : C.field,
+                    color: !filterLevel ? C.cream : C.ink,
+                    fontSize: 12,
+                    cursor: "pointer",
+                    fontFamily: "inherit",
+                  }}
+                >
+                  Any
+                </button>
+                {filterLevelOptions.map((L) => {
+                  const on = filterLevel === L.name;
+                  return (
+                    <button
+                      key={L.name}
+                      onClick={() => setFilterLevel(on ? null : L.name)}
+                      style={{
+                        flexShrink: 0,
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 6,
+                        padding: "6px 11px",
+                        borderRadius: 999,
+                        border: `1px solid ${on ? L.c : C.hair}`,
+                        background: on ? L.c : C.field,
+                        color: on ? (L.light ? C.ink : C.cream) : C.ink,
+                        fontSize: 12,
+                        cursor: "pointer",
+                        fontFamily: "inherit",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {L.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+
+          {activeFilterCount ? (
+            <button
+              onClick={() => {
+                setFilterBean(null);
+                setFilterRating(0);
+                setFilterLevel(null);
+              }}
+              style={{
+                alignSelf: "flex-start",
+                border: "none",
+                background: "none",
+                color: C.rust,
+                fontSize: 12,
+                fontWeight: 600,
+                textDecoration: "underline",
+                cursor: "pointer",
+                fontFamily: "inherit",
+                padding: 2,
+              }}
+            >
+              clear filters
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
       {filtered.length === 0 ? (
         <div style={{ ...S.card, fontSize: 13, color: C.muted }}>
           {roasts.length === 0
             ? "No roasts yet. Tap Start new roast to log your first one."
-            : `No roasts match “${st.q}”.`}
+            : activeFilterCount && !q
+              ? "No roasts match these filters."
+              : `No roasts match “${st.q}”.`}
         </div>
       ) : null}
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
