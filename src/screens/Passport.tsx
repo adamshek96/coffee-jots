@@ -1,7 +1,8 @@
+import { useState } from "react";
 import { Stamp } from "../components/Stamp";
 import { S, ScreenHeader } from "../components/ui";
-import { originStamps, stampify } from "../lib/calc";
-import { C, GHOST_ORIGINS, MONO } from "../lib/constants";
+import { avg, devPct, fmt, lossPct, originStamps, stampify } from "../lib/calc";
+import { C, FAMILIES, GHOST_ORIGINS, MONO } from "../lib/constants";
 import { useStore } from "../store";
 
 const DYS = [-4, 10, -10, 6, -2, 12];
@@ -11,6 +12,36 @@ export function Passport() {
   const stamps = originStamps(st.roasts);
   const earned = new Set(stamps.map((s) => s.origin.toLowerCase()));
   const ghosts = GHOST_ORIGINS.filter((o) => !earned.has(o.toLowerCase())).slice(0, 6);
+
+  // Which stamp you've tapped open. A stamp used to just sit there once
+  // earned — everything the journal actually knows about that origin was
+  // still locked up in Analytics. Tapping it is where that data belongs.
+  const [openOrigin, setOpenOrigin] = useState<string | null>(null);
+  const originRoasts = openOrigin
+    ? st.roasts.filter((r) => (r.origin || "").trim().toLowerCase() === openOrigin.toLowerCase())
+    : [];
+  const beanNames = [...new Set(originRoasts.map((r) => r.beanName))];
+  const ratings = originRoasts.map((r) => r.rating).filter((x): x is number => !!x);
+  const losses = originRoasts.map(lossPct).filter((x): x is number => x != null);
+  const devs = originRoasts.map(devPct).filter((x): x is number => x != null);
+  const durations = originRoasts.map((r) => r.durationSec).filter((x): x is number => !!x);
+  const dates = originRoasts.map((r) => r.createdAt).sort((a, b) => a - b);
+  // the two flavour families this origin leans on hardest, averaged across its
+  // beans — the same aggregation Analytics runs for the whole journal, just
+  // narrowed to one origin
+  const flavorAgg: Record<string, number[]> = {};
+  originRoasts.forEach((r) => {
+    const bean = st.beans.find((b) => b.id === r.beanId || b.name === r.beanName);
+    const fl = bean?.flavors && Object.keys(bean.flavors).length ? bean.flavors : r.flavors;
+    if (!fl) return;
+    Object.entries(fl).forEach(([k, v]) => {
+      if (v) (flavorAgg[k] ||= []).push(v);
+    });
+  });
+  const topFlavors = FAMILIES.map((f) => ({ f, a: avg(flavorAgg[f.name] || []) }))
+    .filter((x): x is { f: (typeof FAMILIES)[number]; a: number } => x.a != null)
+    .sort((x, y) => y.a - x.a)
+    .slice(0, 2);
 
   return (
     <div>
@@ -76,11 +107,21 @@ export function Passport() {
         <div style={{ display: "flex", flexWrap: "wrap", gap: "16px 18px", justifyContent: "center" }}>
           {stamps.map((s, i) => {
             const spec = stampify(s, i, 104, false, DYS[i % 6], 0);
+            const open = openOrigin?.toLowerCase() === s.origin.toLowerCase();
             return (
               // positioning stays on the outer node so the landing animation,
               // which owns transform, doesn't fight the vertical offset
               <div key={s.origin} style={{ transform: `translateY(${spec.dy}px)` }}>
-                <div className="cjStamp" style={{ animationDelay: `${i * 85}ms` }}>
+                <div
+                  onClick={() => setOpenOrigin(open ? null : s.origin)}
+                  className="cjStamp press"
+                  style={{
+                    animationDelay: `${i * 85}ms`,
+                    cursor: "pointer",
+                    borderRadius: "50%",
+                    boxShadow: open ? `0 0 0 3px ${C.olive}` : "none",
+                  }}
+                >
                   <Stamp s={spec} showDate />
                 </div>
               </div>
@@ -88,6 +129,70 @@ export function Passport() {
           })}
         </div>
       </div>
+
+      {/* what the journal actually knows about this origin — a stamp used to
+          just sit there once earned; tapping it is where this lives now */}
+      {openOrigin && originRoasts.length ? (
+        <div style={{ ...S.card, marginTop: 12, animation: "cjSlideUp 320ms cubic-bezier(0.22, 0.61, 0.36, 1)" }}>
+          <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 10 }}>
+            <div style={{ fontSize: 17, fontWeight: 700, letterSpacing: "-0.02em" }}>{openOrigin}</div>
+            <button
+              onClick={() => setOpenOrigin(null)}
+              style={{ border: "none", background: "none", color: C.muted, fontSize: 18, cursor: "pointer", padding: 2, lineHeight: 1 }}
+            >
+              ✕
+            </button>
+          </div>
+          <div style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>
+            {beanNames.join(", ")} · {dates.length} roast{dates.length === 1 ? "" : "s"}
+            {dates.length > 1
+              ? " from " +
+                new Date(dates[0]).toLocaleDateString(undefined, { month: "short", year: "2-digit" }) +
+                " to " +
+                new Date(dates[dates.length - 1]).toLocaleDateString(undefined, { month: "short", year: "2-digit" })
+              : ""}
+          </div>
+
+          <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+            {[
+              { l: "Avg rating", v: ratings.length ? avg(ratings)!.toFixed(1) + "★" : "—" },
+              { l: "Avg loss", v: losses.length ? avg(losses)!.toFixed(1) + "%" : "—" },
+              { l: "Avg dev", v: devs.length ? Math.round(avg(devs)!) + "%" : "—" },
+              { l: "Avg time", v: durations.length ? fmt(avg(durations)!) : "—" },
+            ].map((t) => (
+              <div key={t.l} style={{ flex: 1, background: C.field, border: `1px solid ${C.hair}`, borderRadius: 11, padding: "9px 8px", textAlign: "center" }}>
+                <div style={{ fontFamily: MONO, fontSize: 15, fontWeight: 700 }}>{t.v}</div>
+                <div style={{ fontSize: 9.5, color: C.muted, marginTop: 2, textTransform: "uppercase", letterSpacing: "0.05em" }}>{t.l}</div>
+              </div>
+            ))}
+          </div>
+
+          {topFlavors.length ? (
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 12 }}>
+              {topFlavors.map(({ f, a }) => (
+                <span
+                  key={f.name}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 6,
+                    fontFamily: MONO,
+                    fontSize: 11,
+                    padding: "4px 10px",
+                    borderRadius: 999,
+                    background: f.c + "22",
+                    color: C.ink,
+                    fontWeight: 600,
+                  }}
+                >
+                  <span style={{ width: 7, height: 7, borderRadius: "50%", background: f.c }} />
+                  {f.name} {a.toFixed(1)}
+                </span>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
       {/* ghost stamps */}
       {ghosts.length > 0 ? (
