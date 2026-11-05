@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ClayObject } from "../components/ClayObject";
 import { JotsMark } from "../components/JotsMark";
 import { Stamp } from "../components/Stamp";
@@ -11,6 +11,12 @@ import { useStore } from "../store";
 
 const WEEK = 7 * 24 * 3600 * 1000;
 
+// analytics flip-strip card sizing — fixed so the snap math and centering
+// padding can be plain CSS instead of a measured layout effect
+const CARD_W = 180;
+const CARD_GAP = 12;
+const CARD_STEP = CARD_W + CARD_GAP;
+
 export function Home() {
   const store = useStore();
   const { st, set, exportJournal, importJournal, savedAt } = store;
@@ -20,6 +26,23 @@ export function Home() {
   // minimum stars, 0 = any
   const [filterRating, setFilterRating] = useState(0);
   const [filterLevel, setFilterLevel] = useState<string | null>(null);
+  // which card in the analytics flip-strip is currently centered
+  const [activeCard, setActiveCard] = useState(0);
+  const stripRef = useRef<HTMLDivElement>(null);
+  // side padding that centers the first/last card — measured off the strip's
+  // own rendered width rather than a CSS percentage, since percentage padding
+  // resolves against the containing block, not this element's own (negative-
+  // margin-expanded) box, and the two aren't the same width here
+  const [stripPad, setStripPad] = useState(16);
+  useEffect(() => {
+    const el = stripRef.current;
+    if (!el) return;
+    const measure = () => setStripPad(Math.max(16, (el.clientWidth - CARD_W) / 2));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   useEffect(() => {
     void storageEstimate().then(setDbSize);
@@ -382,51 +405,113 @@ export function Home() {
         </span>
       </button>
       <div
+        ref={stripRef}
         className="noScrollbar"
+        onScroll={() => {
+          const el = stripRef.current;
+          if (!el) return;
+          const idx = Math.round(el.scrollLeft / CARD_STEP);
+          setActiveCard(Math.max(0, Math.min(statCards.length - 1, idx)));
+        }}
         style={{
           display: "flex",
-          gap: 10,
+          gap: CARD_GAP,
           overflowX: "auto",
-          paddingBottom: 4,
+          scrollSnapType: "x mandatory",
+          paddingTop: 10,
+          paddingBottom: 6,
           margin: "0 -16px",
-          paddingLeft: 16,
-          paddingRight: 16,
+          paddingLeft: stripPad,
+          paddingRight: stripPad,
         }}
       >
-        {statCards.map((c, i) => (
-          <div
-            key={c.l}
-            onClick={() => set({ screen: "analytics" })}
-            className="press cjIn"
-            style={{
-              animationDelay: `${Math.min(i, 6) * 45}ms`,
-              flex: "0 0 auto",
-              minWidth: 116,
-              background: C.card,
-              border: `1px solid ${C.hair}`,
-              borderRadius: 14,
-              padding: "12px 14px",
-              cursor: "pointer",
-            }}
-          >
+        {statCards.map((c, i) => {
+          const active = i === activeCard;
+          return (
             <div
+              key={c.l}
+              onClick={() => set({ screen: "analytics" })}
+              className="press cjIn"
               style={{
-                fontSize: 10,
-                textTransform: "uppercase",
-                letterSpacing: "0.1em",
-                color: C.muted,
-                fontWeight: 600,
-                marginBottom: 6,
-                whiteSpace: "nowrap",
+                animationDelay: `${Math.min(i, 6) * 45}ms`,
+                flex: "0 0 auto",
+                width: CARD_W,
+                scrollSnapAlign: "center",
+                position: "relative",
+                cursor: "pointer",
               }}
             >
-              {c.l}
+              {active ? (
+                <>
+                  <div
+                    style={{
+                      position: "absolute",
+                      inset: 0,
+                      background: C.card,
+                      border: `1px solid ${C.hair}`,
+                      borderRadius: 16,
+                      transform: "rotate(-5deg)",
+                    }}
+                  />
+                  <div
+                    style={{
+                      position: "absolute",
+                      inset: 0,
+                      background: C.card,
+                      border: `1px solid ${C.hair}`,
+                      borderRadius: 16,
+                      transform: "rotate(4deg)",
+                    }}
+                  />
+                </>
+              ) : null}
+              <div
+                style={{
+                  position: "relative",
+                  background: C.card,
+                  border: `1px solid ${C.hair}`,
+                  borderRadius: 16,
+                  padding: "16px 16px 14px",
+                  transform: active ? "scale(1)" : "scale(0.92)",
+                  opacity: active ? 1 : 0.6,
+                  boxShadow: active ? "0 8px 16px rgba(36,29,22,0.14)" : "none",
+                  transition: "transform 220ms cubic-bezier(0.22, 0.61, 0.36, 1), opacity 220ms, box-shadow 220ms",
+                }}
+              >
+                <div
+                  style={{
+                    fontSize: 10,
+                    textTransform: "uppercase",
+                    letterSpacing: "0.1em",
+                    color: C.muted,
+                    fontWeight: 600,
+                    marginBottom: 8,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {c.l}
+                </div>
+                <div style={{ fontSize: c.fs + 4, fontWeight: 700, letterSpacing: "-0.02em", fontFamily: c.ff, whiteSpace: "nowrap" }}>
+                  {c.v}
+                </div>
+                <div style={{ fontSize: 11.5, color: C.muted, marginTop: 3, whiteSpace: "nowrap" }}>{c.s}</div>
+              </div>
             </div>
-            <div style={{ fontSize: c.fs, fontWeight: 700, letterSpacing: "-0.02em", fontFamily: c.ff, whiteSpace: "nowrap" }}>
-              {c.v}
-            </div>
-            <div style={{ fontSize: 11, color: C.muted, marginTop: 2, whiteSpace: "nowrap" }}>{c.s}</div>
-          </div>
+          );
+        })}
+      </div>
+      <div style={{ display: "flex", justifyContent: "center", gap: 5, marginBottom: 6 }}>
+        {statCards.map((_, i) => (
+          <div
+            key={i}
+            style={{
+              width: i === activeCard ? 14 : 5,
+              height: 5,
+              borderRadius: 3,
+              background: i === activeCard ? C.olive : C.hair,
+              transition: "all 220ms cubic-bezier(0.22, 0.61, 0.36, 1)",
+            }}
+          />
         ))}
       </div>
 
