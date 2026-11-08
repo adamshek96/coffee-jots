@@ -39,10 +39,13 @@ export interface BagArt {
 
 const W = 1.0;
 const H = 1.36;
-// Slimmer than the first pass — kraft bags read as flat-ish packets, not
-// bricks, and a shallower body is what let the fold and tie stop looking
-// like they were glued onto a box.
-const D = 0.34;
+// Thickness lives in depth, not width — fullness came from widening X by a
+// height-varying amount, which read as "too wide" and, worse, stretched the
+// front texture unevenly by height (a checker grid doesn't stay square when
+// the surface it's mapped to is wider at the belly than at the shoulders).
+// D carries the "thicker" feeling instead, and width stays close to constant
+// top to bottom.
+const D = 0.42;
 const R = 0.1;
 /** Panel size, inside the bevel. */
 const PW = 0.74;
@@ -431,34 +434,28 @@ export function buildBag(): THREE.Group {
     const y = pos.getY(i);
     const z = pos.getZ(i);
     const t = Math.max(0, Math.min(1, (y + H / 2) / H));
-    // Wider at the base than the top, the way a bag actually sits once
-    // there's a kilo of beans settled in the bottom of it — on top of the
-    // belly puff, not instead of it.
+    // Fullness — the belly puff and the wider base — lives in depth only now.
+    // It used to scale width too, which read as "too wide" and, worse,
+    // stretched the front texture by a different amount at every height: a
+    // checker grid can't stay square when the surface it's printed on is
+    // wider at the belly than at the shoulders. Width gets just the fold's
+    // own narrowing near the top seam, nothing that varies with height below
+    // that, so a pattern painted on the front keeps its own proportions.
     const baseT = Math.max(0, 1 - t / 0.32);
-    const baseBulge = Math.pow(baseT, 1.7) * 0.16;
-    const globalTaper = 1 - 0.09 * t;
-    // A soft pillow, not a box: the sides puff outward through the belly of
-    // the bag — where a kraft bag actually bellies out once there's coffee in
-    // it — and the puff fades back to nothing by PUFF_T so it doesn't fight
-    // the fold above it.
+    const baseBulge = Math.pow(baseT, 1.7) * 0.22;
     const puffT = Math.min(1, t / PUFF_T);
-    const puff = Math.sin(Math.PI * puffT) * 0.12;
-    const fullness = 1 + puff + baseBulge;
+    const puff = Math.sin(Math.PI * puffT) * 0.18;
+    const fullnessZ = 1 + puff + baseBulge;
     // From FOLD_T to the top, the cross-section draws down toward a flat
     // seam — the crimp above it is what actually reads as "folded", but the
     // body needs to already be heading there or the fold looks stuck on.
     const foldT = Math.max(0, (t - FOLD_T) / (1 - FOLD_T));
-    const flattenZ = 1 - 0.88 * foldT;
-    const narrowX = 1 - 0.14 * foldT;
+    const flattenZ = 1 - 0.82 * foldT;
+    const narrowX = 1 - 0.12 * foldT;
     const n1 = Math.sin(x * 13.7 + y * 8.3) * Math.cos(y * 9.9 - z * 6.1);
     const n2 = Math.sin(x * 27.0 - y * 19.0 + z * 15.0);
     const n = n1 * 0.7 + n2 * 0.3;
-    pos.setXYZ(
-      i,
-      x * fullness * globalTaper * narrowX + n * 0.016,
-      y + n * 0.007,
-      z * fullness * flattenZ + n * 0.012,
-    );
+    pos.setXYZ(i, x * narrowX + n * 0.016, y + n * 0.007, z * fullnessZ * flattenZ + n * 0.012);
   }
   pos.needsUpdate = true;
   bodyGeo.computeVertexNormals();
