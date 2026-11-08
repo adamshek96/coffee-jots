@@ -9,11 +9,13 @@ import type { BagPattern } from "../constants";
  * actually hand someone. Front carries your roastery, back carries the roast —
  * the same split a real bag has, printed label and all.
  *
- * Built the way the scale's readout is: the faces are 2D canvases painted with
- * text and pattern, then mapped onto panels floating just off the body. That
- * keeps seventeen colours and eight patterns free of any geometry cost, and
- * means the back can be re-printed for a different batch without rebuilding
- * the bag.
+ * Built the way the scale's readout is: canvases painted in code, mapped on
+ * as textures rather than loaded from anywhere. But the colour and pattern
+ * live on the body's own material now, covering the whole bag — not on a
+ * separate panel floating in front of a plain-coloured box. A panel still
+ * sits proud of the front and back faces, but it carries only the text now;
+ * everywhere it's not ink, it's transparent, so the name and the sticker
+ * read as printed on the bag rather than stuck to it.
  */
 
 export interface BagBack {
@@ -85,7 +87,53 @@ function paintGrain(ctx: CanvasRenderingContext2D, w: number, h: number, ink: st
 }
 
 /**
- * The bag's printed ground. Patterns use the roastery's chosen accent, so a
+ * Soft creased-paper shading — irregular light and dark streaks, mostly
+ * upright, at low opacity. The body mesh is too sparse a cage (a handful of
+ * bevel rings, no subdivision across the flat of a face) for real geometric
+ * ripples to read as anything but faceting, so the unevenness is painted
+ * into the material instead: this is what stands in for the rumple a real
+ * kraft bag has. Deterministic, like the grain it layers over.
+ */
+function paintCrease(ctx: CanvasRenderingContext2D, w: number, h: number) {
+  let seed = 23;
+  const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+  ctx.save();
+  for (let i = 0; i < 30; i++) {
+    const cx = rnd() * w;
+    const cy = rnd() * h;
+    const len = 70 + rnd() * 190;
+    // Mostly vertical, the way a bag actually creases hanging full — with
+    // enough spread that it doesn't read as a repeating stripe of its own.
+    const ang = Math.PI / 2 + (rnd() * 0.5 - 0.25);
+    const half = 12 + rnd() * 26;
+    const dark = rnd() < 0.55;
+    const dx = Math.cos(ang);
+    const dy = Math.sin(ang);
+    const nx = -dy;
+    const ny = dx;
+    const x1 = cx - dx * (len / 2);
+    const y1 = cy - dy * (len / 2);
+    const x2 = cx + dx * (len / 2);
+    const y2 = cy + dy * (len / 2);
+    const grad = ctx.createLinearGradient(cx - nx * half, cy - ny * half, cx + nx * half, cy + ny * half);
+    const tone = dark ? "0,0,0" : "255,255,255";
+    grad.addColorStop(0, `rgba(${tone},0)`);
+    grad.addColorStop(0.5, `rgba(${tone},${dark ? 0.1 : 0.12})`);
+    grad.addColorStop(1, `rgba(${tone},0)`);
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = half * 2;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/**
+ * The bag's printed ground — the body's own material now, not a panel
+ * floating in front of it. Patterns use the roastery's chosen accent, so a
  * design is always two deliberate colours rather than one colour and a tone
  * of itself — closer to how an actual bag separates its paper from its ink.
  */
@@ -96,6 +144,7 @@ function paintGround(ctx: CanvasRenderingContext2D, color: string, accent: strin
   ctx.fillStyle = color;
   ctx.fillRect(0, 0, w, h);
   paintGrain(ctx, w, h, ink);
+  paintCrease(ctx, w, h);
   ctx.save();
   ctx.globalAlpha = 0.85;
   ctx.fillStyle = accent;
@@ -144,15 +193,27 @@ function paintGround(ctx: CanvasRenderingContext2D, color: string, accent: strin
   ctx.restore();
 }
 
-/** Wrapped text, returning the y it finished at. */
+/**
+ * Wrapped text, returning the y it finished at. Every line is clamped to
+ * `max`, not just the last one — a single word longer than the line width
+ * (a long surname, a word the size-shrink loop below didn't anticipate)
+ * used to just draw past the edge and get cut off by the canvas itself,
+ * since only the final line had any truncation applied.
+ */
 function wrap(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, max: number, lh: number, lines = 2): number {
+  const fit = (s: string): string => {
+    if (ctx.measureText(s).width <= max) return s;
+    let t = s;
+    while (t.length > 1 && ctx.measureText(t + "…").width > max) t = t.slice(0, -1);
+    return t + "…";
+  };
   const words = text.split(/\s+/);
   let line = "";
   let drawn = 0;
   for (const word of words) {
     const next = line ? line + " " + word : word;
     if (ctx.measureText(next).width > max && line) {
-      ctx.fillText(line, x, y);
+      ctx.fillText(fit(line), x, y);
       y += lh;
       drawn++;
       line = word;
@@ -160,9 +221,7 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, x: number, y: number,
     } else line = next;
   }
   if (line) {
-    let t = line;
-    while (ctx.measureText(t).width > max && t.length > 1) t = t.slice(0, -1);
-    ctx.fillText(t === line ? t : t.slice(0, -1) + "…", x, y);
+    ctx.fillText(fit(line), x, y);
     y += lh;
   }
   return y;
@@ -186,54 +245,75 @@ function wrapLineCount(ctx: CanvasRenderingContext2D, text: string, max: number,
 
 function paintFront(cv: HTMLCanvasElement, art: BagArt) {
   const ctx = cv.getContext("2d")!;
-  paintGround(ctx, art.color, art.accent, art.pattern);
+  // Transparent, not painted — the colour and pattern are the body's own
+  // material now. This canvas carries nothing but the name, so it reads as
+  // printed on the bag rather than as a card sitting in front of it.
+  ctx.clearRect(0, 0, TEX_W, TEX_H);
   const ink = inkOn(art.color);
   const cx = TEX_W / 2;
 
   ctx.textAlign = "center";
   ctx.fillStyle = ink;
+  // A soft contact shadow, not an outline — legible over a stripe or a
+  // check without fighting the pattern underneath it.
+  ctx.shadowColor = "rgba(0,0,0,0.4)";
+  ctx.shadowBlur = 22;
+  ctx.shadowOffsetY = 3;
 
-  // Just the name, as legible as the canvas allows — the roundel and the
-  // "roasted by / small batch" captions were competing with the one thing a
-  // bag actually needs to say. The tin-tie already covers the top margin, so
-  // the name is centered in what's left below it.
+  // Just the name, as big and legible as the canvas allows — the roundel
+  // and the "roasted by / small batch" captions were competing with the one
+  // thing a bag actually needs to say. The tin-tie already covers the top
+  // margin, so the name is centered in what's left below it.
   const name = (art.roastery || "Coffee Jots").toUpperCase();
-  const maxW = TEX_W - 70;
-  const bandClearance = 118;
-  const usableH = TEX_H - bandClearance - 40;
-  let size = 96;
+  const words = name.split(/\s+/);
+  const maxW = TEX_W - 36;
+  const bandClearance = 100;
+  const usableH = TEX_H - bandClearance - 30;
+  let size = 156;
   let lh = 0;
   let lines = 1;
-  for (; size >= 42; size -= 4) {
+  for (; size >= 40; size -= 4) {
     ctx.font = `700 ${size}px 'Space Grotesk', system-ui, sans-serif`;
+    // A size only counts if every word in it actually fits the line width —
+    // a line that merely LOOKS like it wraps fine at this size but contains
+    // one overlong word is exactly what broke before.
+    const longestWord = Math.max(...words.map((w) => ctx.measureText(w).width));
+    if (longestWord > maxW) continue;
     lines = wrapLineCount(ctx, name, maxW, 3);
-    lh = size * 1.08;
+    lh = size * 1.05;
     if (lines * lh <= usableH) break;
   }
   const startY = bandClearance + (usableH - lines * lh) / 2 + lh * 0.78;
   wrap(ctx, name, cx, startY, maxW, lh, lines);
+  ctx.shadowColor = "transparent";
 }
 
 function paintBack(cv: HTMLCanvasElement, art: BagArt) {
   const ctx = cv.getContext("2d")!;
-  paintGround(ctx, art.color, art.accent, art.pattern);
+  // Same as the front — transparent unless there's something to say. The
+  // body underneath already carries the colour and pattern.
+  ctx.clearRect(0, 0, TEX_W, TEX_H);
   const back = art.back;
 
   if (!back) {
     const ink = inkOn(art.color);
     ctx.fillStyle = ink;
     ctx.textAlign = "center";
-    ctx.globalAlpha = 0.7;
+    ctx.globalAlpha = 0.75;
+    ctx.shadowColor = "rgba(0,0,0,0.4)";
+    ctx.shadowBlur = 16;
     ctx.font = "400 26px 'Space Mono', monospace";
     ctx.fillText("ROAST DETAILS", TEX_W / 2, TEX_H / 2 - 16);
     ctx.font = "400 22px 'Space Mono', monospace";
     ctx.fillText("printed when you open a batch", TEX_W / 2, TEX_H / 2 + 24);
     ctx.globalAlpha = 1;
+    ctx.shadowColor = "transparent";
     return;
   }
 
   // A cream label stuck on the back, the way a real bag carries its facts —
-  // so the text stays readable whichever of the seventeen you picked.
+  // so the text stays readable whichever of the fifteen you picked. This one
+  // stays opaque on purpose: a real sticker is applied paper, not print.
   const m = 42;
   const lw = TEX_W - m * 2;
   const lh = TEX_H - m * 2;
@@ -303,20 +383,21 @@ function paintBack(cv: HTMLCanvasElement, art: BagArt) {
 }
 
 interface BagBits {
-  body: THREE.Mesh;
+  body: { cv: HTMLCanvasElement; tex: THREE.CanvasTexture };
   fold: THREE.Mesh;
   band: THREE.Mesh;
   front: { cv: HTMLCanvasElement; tex: THREE.CanvasTexture };
   back: { cv: HTMLCanvasElement; tex: THREE.CanvasTexture };
 }
 
+/** A panel that carries only ink now — transparent everywhere else. */
 function panel(cv: HTMLCanvasElement): { mesh: THREE.Mesh; tex: THREE.CanvasTexture } {
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
   const mesh = new THREE.Mesh(
     new THREE.PlaneGeometry(PW, PH, 10, 14),
-    new THREE.MeshStandardMaterial({ map: tex, roughness: 0.95, metalness: 0 }),
+    new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.95, metalness: 0 }),
   );
   return { mesh, tex };
 }
@@ -350,25 +431,47 @@ export function buildBag(): THREE.Group {
     const y = pos.getY(i);
     const z = pos.getZ(i);
     const t = Math.max(0, Math.min(1, (y + H / 2) / H));
+    // Wider at the base than the top, the way a bag actually sits once
+    // there's a kilo of beans settled in the bottom of it — on top of the
+    // belly puff, not instead of it.
+    const baseT = Math.max(0, 1 - t / 0.32);
+    const baseBulge = Math.pow(baseT, 1.7) * 0.16;
+    const globalTaper = 1 - 0.09 * t;
     // A soft pillow, not a box: the sides puff outward through the belly of
     // the bag — where a kraft bag actually bellies out once there's coffee in
     // it — and the puff fades back to nothing by PUFF_T so it doesn't fight
     // the fold above it.
     const puffT = Math.min(1, t / PUFF_T);
     const puff = Math.sin(Math.PI * puffT) * 0.12;
+    const fullness = 1 + puff + baseBulge;
     // From FOLD_T to the top, the cross-section draws down toward a flat
     // seam — the crimp above it is what actually reads as "folded", but the
     // body needs to already be heading there or the fold looks stuck on.
     const foldT = Math.max(0, (t - FOLD_T) / (1 - FOLD_T));
     const flattenZ = 1 - 0.88 * foldT;
     const narrowX = 1 - 0.14 * foldT;
-    const n = Math.sin(x * 13.7 + y * 8.3) * Math.cos(y * 9.9 - z * 6.1);
-    pos.setXYZ(i, x * (1 + puff) * narrowX + n * 0.008, y + n * 0.004, z * (1 + puff) * flattenZ + n * 0.006);
+    const n1 = Math.sin(x * 13.7 + y * 8.3) * Math.cos(y * 9.9 - z * 6.1);
+    const n2 = Math.sin(x * 27.0 - y * 19.0 + z * 15.0);
+    const n = n1 * 0.7 + n2 * 0.3;
+    pos.setXYZ(
+      i,
+      x * fullness * globalTaper * narrowX + n * 0.016,
+      y + n * 0.007,
+      z * fullness * flattenZ + n * 0.012,
+    );
   }
   pos.needsUpdate = true;
   bodyGeo.computeVertexNormals();
 
-  const body = new THREE.Mesh(bodyGeo, clayMaterial("#C9A574"));
+  // The colour and the pattern live here now — the body's own material,
+  // covering the whole bag, not a panel floating in front of a plain box.
+  const bodyCv = document.createElement("canvas");
+  bodyCv.width = TEX_W;
+  bodyCv.height = TEX_H;
+  const bodyTex = new THREE.CanvasTexture(bodyCv);
+  bodyTex.colorSpace = THREE.SRGBColorSpace;
+  bodyTex.anisotropy = 4;
+  const body = new THREE.Mesh(bodyGeo, new THREE.MeshStandardMaterial({ map: bodyTex, roughness: 0.96, metalness: 0 }));
   body.userData.part = "bag";
   root.add(body);
 
@@ -412,7 +515,7 @@ export function buildBag(): THREE.Group {
   root.add(b.mesh);
 
   const bits: BagBits = {
-    body,
+    body: { cv: bodyCv, tex: bodyTex },
     fold,
     band,
     front: { cv: frontCv, tex: f.tex },
@@ -426,7 +529,8 @@ export function buildBag(): THREE.Group {
 export function paintBag(root: THREE.Group, art: BagArt) {
   const bits = root.userData.bits as BagBits | undefined;
   if (!bits) return;
-  (bits.body.material as THREE.MeshStandardMaterial).color.set(art.color);
+  paintGround(bits.body.cv.getContext("2d")!, art.color, art.accent, art.pattern);
+  bits.body.tex.needsUpdate = true;
   // The fold is the same paper, just doubled over and shadowed — never the
   // accent. The accent is the tin-tie underneath it.
   (bits.fold.material as THREE.MeshStandardMaterial).color.set(mix(art.color, "#241D16", 0.32));
