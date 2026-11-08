@@ -5,18 +5,18 @@ import type { BagPattern } from "../constants";
 /**
  * Your own bag of coffee.
  *
- * Built to match an actual stand-up kraft pouch: a flat front and back, two
- * gusseted sides that crease inward rather than bulge outward, a flat base
- * it can stand on, and a plain folded top — no separate coloured tin-tie;
- * the fold is just the same paper doubled over. The brand lives on a small
- * bordered badge centred on the front, the way a real bag's sticker does,
- * not as bare text stretched across the whole face.
+ * Built to match an actual side-gusset kraft bag, and built the way one is:
+ * a fixed-width sleeve of paper with a pleat creased down each side, opened
+ * out to its full depth where the coffee sits, folded nearly flat above it,
+ * closed with a plain doubled-over top — no separate coloured tin-tie — and
+ * standing on a block bottom.
  *
- * Canvases painted in code, mapped on as textures — nothing here is loaded
- * from anywhere. Colour and pattern live on the body's own material, so they
- * cover the whole bag; the badge and the batch sticker are separate, nearly
- * flat panels sitting just proud of it, transparent everywhere except the
- * card itself.
+ * Everything here is procedural. Canvases painted in code, mapped on as
+ * textures; nothing is loaded from anywhere, because the app has to work
+ * with no network at all. Colour and pattern live on the body's own
+ * material so they cover the whole bag, unwrapped around its perimeter;
+ * the roastery's name and the batch sticker are separate panels displaced
+ * onto that same surface, transparent everywhere except the card itself.
  */
 
 export interface BagBack {
