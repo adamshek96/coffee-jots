@@ -18,7 +18,7 @@ import {
   stackedCurves,
 } from "../lib/calc";
 import type { DriftStretch } from "../lib/calc";
-import { C, FAMILIES, LEVELS, MONO, PHASE, ROAST_TAGS, SHADES } from "../lib/constants";
+import { AROMA_COLORS, C, FAMILIES, LEVELS, MONO, PHASE, ROAST_TAGS, SHADES } from "../lib/constants";
 import { useStore } from "../store";
 import type { Roast } from "../types";
 
@@ -1013,7 +1013,7 @@ export function Analytics() {
       {/* what you saw & heard, typically — its own card rather than crammed
           under the curve, where the sound labels had nowhere to go and
           started overlapping each other */}
-      {annos && (annos.sounds.length || annos.shades.length > 1) ? (
+      {annos && (annos.sounds.length || annos.shades.length > 1 || annos.smells.length) ? (
         <div style={{ ...S.card, marginTop: 12 }}>
           <button
             onClick={() => setSoundOpen((v) => !v)}
@@ -1030,7 +1030,7 @@ export function Analytics() {
               textAlign: "left",
             }}
           >
-            <span style={S.sectionLabel}>What you saw &amp; heard, typically</span>
+            <span style={S.sectionLabel}>What you saw, heard &amp; smelled, typically</span>
             <span style={{ fontFamily: MONO, fontSize: 11, color: C.olive, fontWeight: 700, flexShrink: 0 }}>
               {soundOpen ? "HIDE" : "SHOW"}
             </span>
@@ -1131,6 +1131,39 @@ export function Analytics() {
                       >
                         <span style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
                           <span style={{ width: 7, height: 7, borderRadius: "50%", background: C.clayBrew, flexShrink: 0 }} />
+                          {s.label}
+                        </span>
+                        <span style={{ fontFamily: MONO, fontSize: 12, color: C.muted, flexShrink: 0 }}>
+                          {fmtSigned(s.t)} <span style={{ opacity: 0.6 }}>· {s.n}</span>
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
+              {annos.smells.length ? (
+                <div style={{ marginTop: annos.sounds.length ? 14 : 0 }}>
+                  <div style={{ fontSize: 11, color: C.muted, marginBottom: 6 }}>
+                    Typically first smelled, {alignFc ? "from first crack" : "from charge"}
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                    {annos.smells.map((s) => (
+                      <div
+                        key={s.label}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: 10,
+                          padding: "6px 0",
+                          borderBottom: "1px solid rgba(183,175,159,0.35)",
+                        }}
+                      >
+                        <span style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
+                          <span
+                            style={{ width: 7, height: 7, borderRadius: "50%", background: AROMA_COLORS[s.idx], flexShrink: 0 }}
+                          />
                           {s.label}
                         </span>
                         <span style={{ fontFamily: MONO, fontSize: 12, color: C.muted, flexShrink: 0 }}>

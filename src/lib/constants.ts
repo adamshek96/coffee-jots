@@ -71,6 +71,25 @@ export const SHADES: { name: string; c: string }[] = [
 
 export const SOUNDS = ["Quiet", "Ticking", "Snapping", "Rolling crackle"];
 
+/**
+ * What's coming off the beans, logged the same way colour and sound are —
+ * tap it when you notice it, not on a schedule. Roughly the order a roast
+ * actually moves through: green and grassy early, toasty through yellowing,
+ * nutty approaching first crack, caramelised through development, and smoky
+ * or acrid if it's running hot — the last one the thing you're actually
+ * watching for.
+ */
+export const AROMAS = ["Grassy", "Toasty", "Nutty", "Caramel", "Smoky", "Acrid"];
+
+/**
+ * One colour per aroma, loosely tracking where each turns up in a roast —
+ * green through toasted gold to scorched — so the Aromas chart reads at a
+ * glance rather than needing its legend. Not used on the live-roast picker
+ * itself: "what colour is toasty" has no real answer, so that stays a plain
+ * tap the way SOUNDS already is.
+ */
+export const AROMA_COLORS = ["#8E9B6B", "#D9BE7A", "#B98650", "#A9613A", "#5B5248", "#241D16"];
+
 // ---- roast levels, light to dark ----
 export const LEVELS: { name: string; c: string; light?: boolean }[] = [
   { name: "Cinnamon", c: "#CBA070", light: true },

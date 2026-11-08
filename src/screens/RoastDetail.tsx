@@ -117,7 +117,7 @@ export function RoastDetail() {
   const bean = st.beans.find((b) => b.id === r.beanId || b.name === r.beanName);
   const flavors = bean?.flavors && Object.keys(bean.flavors).length ? bean.flavors : r.flavors || {};
   const hasFlavor = Object.keys(flavors).some((k) => flavors[k]);
-  const shadeObs = (r.observations || []).filter((o) => o.shade != null || o.sound);
+  const shadeObs = (r.observations || []).filter((o) => o.shade != null || o.sound || o.smell);
 
   return (
     <div>
@@ -541,10 +541,10 @@ export function RoastDetail() {
         </div>
       ) : null}
 
-      {/* what you saw and heard, as it happened */}
+      {/* what you saw, heard and smelled, as it happened */}
       {shadeObs.length ? (
         <div style={{ ...S.card, marginTop: 12 }}>
-          <div style={{ ...S.sectionLabel, marginBottom: 8 }}>What you saw &amp; heard</div>
+          <div style={{ ...S.sectionLabel, marginBottom: 8 }}>What you saw, heard &amp; smelled</div>
           {shadeObs.map((o, i) => (
             <div
               key={i}
@@ -573,7 +573,7 @@ export function RoastDetail() {
                   <span style={{ width: 11, flexShrink: 0 }} />
                 )}
                 <span style={{ fontSize: 13 }}>
-                  {[o.shade != null ? SHADES[o.shade].name : null, o.sound].filter(Boolean).join(" · ")}
+                  {[o.shade != null ? SHADES[o.shade].name : null, o.sound, o.smell].filter(Boolean).join(" · ")}
                 </span>
               </span>
               <span style={{ fontFamily: MONO, fontSize: 12, color: C.muted, flexShrink: 0 }}>{fmtSigned(o.t)}</span>

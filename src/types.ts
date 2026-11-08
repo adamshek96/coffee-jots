@@ -40,6 +40,7 @@ export interface Observation {
   t: number;
   shade?: number; // index into SHADES
   sound?: string; // one of SOUNDS
+  smell?: string; // one of AROMAS
 }
 
 /**

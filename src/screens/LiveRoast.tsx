@@ -4,7 +4,7 @@ import { FLIP, FlipReadout } from "../components/FlipReadout";
 import { MilestoneSheet } from "../components/MilestoneSheet";
 import { DangerAction, S } from "../components/ui";
 import { dialWatts, dirArrow, fmt, fmtSigned, heatMarksOf, ramp } from "../lib/calc";
-import { C, MONO, MS, PHASE, SHADES, SOUNDS } from "../lib/constants";
+import { AROMAS, C, MONO, MS, PHASE, SHADES, SOUNDS } from "../lib/constants";
 import { haptic } from "../lib/haptics";
 import { keepAwake } from "../lib/wakeLock";
 import { useStore } from "../store";
@@ -961,7 +961,7 @@ export function LiveRoast() {
                 textTransform: "uppercase",
               }}
             >
-              What you see &amp; hear
+              What you see, hear &amp; smell
             </span>
             <span style={{ fontFamily: MONO, fontSize: 10, color: C.muted }}>
               {obs.length ? obs.length + " logged" : "tap any time"}
@@ -1030,6 +1030,31 @@ export function LiveRoast() {
             })}
           </div>
 
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 7, marginTop: 7 }}>
+            {AROMAS.map((sm) => {
+              const on = lastObs?.smell === sm;
+              return (
+                <button
+                  key={sm}
+                  onClick={() => addObservation({ smell: sm })}
+                  className="pressS"
+                  style={{
+                    padding: "8px 13px",
+                    borderRadius: 999,
+                    border: `1px solid ${on ? C.rust : C.hair}`,
+                    background: on ? C.rust : C.field,
+                    color: on ? C.cream : C.ink,
+                    fontSize: 13,
+                    cursor: "pointer",
+                    fontFamily: "inherit",
+                  }}
+                >
+                  {sm}
+                </button>
+              );
+            })}
+          </div>
+
           {obs.length ? (
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginTop: 10 }}>
               <span style={{ fontFamily: MONO, fontSize: 10, color: C.muted, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
@@ -1039,7 +1064,7 @@ export function LiveRoast() {
                     (o) =>
                       fmtSigned(o.t) +
                       " " +
-                      [o.shade != null ? SHADES[o.shade].name : null, o.sound].filter(Boolean).join("/"),
+                      [o.shade != null ? SHADES[o.shade].name : null, o.sound, o.smell].filter(Boolean).join("/"),
                   )
                   .join("  ·  ")}
               </span>

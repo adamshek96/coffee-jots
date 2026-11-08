@@ -167,7 +167,7 @@ export interface Store {
   nextBatch: () => number;
   tap: (key: MilestoneKey) => void;
   patchA: (p: Partial<ActiveRoast>) => void;
-  addObservation: (patch: { shade?: number; sound?: string }) => void;
+  addObservation: (patch: { shade?: number; sound?: string; smell?: string }) => void;
   undoObservation: () => void;
   addHeatMark: () => void;
   undoHeatMark: () => void;
@@ -385,13 +385,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   );
 
   /**
-   * Log what you see/hear at the current moment. Independent of milestones —
-   * you watch the beans continuously, so this can be tapped any time.
-   * Consecutive readings of the same kind within a few seconds are merged so a
-   * quick colour-then-sound tap reads as one observation.
+   * Log what you see, hear or smell at the current moment. Independent of
+   * milestones — you watch the beans continuously, so this can be tapped any
+   * time. Consecutive readings within a few seconds are merged so a quick
+   * colour-then-sound-then-smell tap reads as one observation rather than
+   * three logged a beat apart.
    */
   const addObservation = useCallback(
-    (patch: { shade?: number; sound?: string }) => {
+    (patch: { shade?: number; sound?: string; smell?: string }) => {
       const a = ref.current.active;
       if (!a) return;
       const t = a.startedAt

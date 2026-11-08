@@ -1,6 +1,6 @@
 import type { Bean, Roast } from "../types";
 import { avg, curveBands, curveFor, devPct, devWindow, fmt, lossPct, originStamps, STAMP_COLORS } from "./calc";
-import { FAMILIES, LEVELS, PHASE } from "./constants";
+import { AROMA_COLORS, AROMAS, FAMILIES, LEVELS, PHASE } from "./constants";
 
 /**
  * The little visual that rides along at the bottom of an insight card — a
@@ -262,6 +262,40 @@ export function buildInsights(roasts: Roast[], beans: Bean[]): Insight[] {
           n: lv[L.name],
           c: L.c,
           light: L.light,
+        })),
+      },
+    });
+  }
+
+  // ---- what the roasts have smelled like
+  const sm: Record<string, number> = {};
+  roasts.forEach((r) => (r.observations || []).forEach((o) => o.smell && (sm[o.smell] = (sm[o.smell] || 0) + 1)));
+  const smTotal = Object.values(sm).reduce((x, y) => x + y, 0);
+  // Below this it's one or two taps on one roast, not a pattern worth a card.
+  if (smTotal >= 5) {
+    const top = Object.entries(sm).sort((a, b) => b[1] - a[1])[0];
+    const warn = (sm["Smoky"] || 0) + (sm["Acrid"] || 0);
+    out.push({
+      id: "aromas",
+      label: "Aromas",
+      value: top[0],
+      mono: false,
+      note:
+        warn > 0
+          ? `Smoky or acrid came up ${warn} time${warn === 1 ? "" : "s"} — worth a glance at which roasts.`
+          : `Never smoky or acrid — nothing pushed that far yet.`,
+      stats: Object.entries(sm)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 3)
+        .map(([name, n]) => ({ k: name, v: String(n) })),
+      mini: {
+        kind: "segs",
+        segs: AROMAS.filter((a) => sm[a]).map((a) => ({
+          label: a,
+          v: sm[a] / smTotal,
+          n: sm[a],
+          c: AROMA_COLORS[AROMAS.indexOf(a)],
+          light: AROMAS.indexOf(a) <= 1,
         })),
       },
     });

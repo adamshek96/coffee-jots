@@ -1,4 +1,4 @@
-import { FAMILIES, KEYS, PHASE, SHADES, SOUNDS } from "./constants";
+import { AROMAS, FAMILIES, KEYS, PHASE, SHADES, SOUNDS } from "./constants";
 import type { EventMap, HeatMark, MilestoneKey, Observation, Roast } from "../types";
 
 /** 65 -> "1:05" */
@@ -1240,6 +1240,8 @@ export interface CurveAnnotations {
   shades: TimeMark[];
   /** Typical first-heard point of each sound. */
   sounds: TimeMark[];
+  /** Typical first-noticed point of each aroma. */
+  smells: TimeMark[];
   /** Median seconds between tapping first crack and the snapping setting in. */
   snapVsFc: number | null;
   /** Median seconds between first crack and the beans reading Brown. */
@@ -1301,6 +1303,7 @@ export function curveAnnotations(roasts: Roast[], alignFc: boolean): CurveAnnota
   // colour: median first-seen of each shade, across roasts that logged it
   const shadeTs: number[][] = SHADES.map(() => []);
   const soundTs: Record<string, number[]> = {};
+  const smellTs: Record<string, number[]> = {};
   const snapGap: number[] = [];
   const brownGap: number[] = [];
   f.prepped.forEach(({ r }) => {
@@ -1310,6 +1313,8 @@ export function curveAnnotations(roasts: Roast[], alignFc: boolean): CurveAnnota
     shadeFirst.forEach((t, idx) => shadeTs[idx]?.push(t - o));
     const soundFirst = firstSeen(obs, (x) => (x as { sound?: string }).sound);
     soundFirst.forEach((t, name) => (soundTs[name] ||= []).push(t - o));
+    const smellFirst = firstSeen(obs, (x) => (x as { smell?: string }).smell);
+    smellFirst.forEach((t, name) => (smellTs[name] ||= []).push(t - o));
     // intelligence: these two read against the FC tap, not the aligned axis
     const fc = r.events.fc?.t;
     if (fc != null) {
@@ -1335,6 +1340,14 @@ export function curveAnnotations(roasts: Roast[], alignFc: boolean): CurveAnnota
   });
   sounds.sort((a, b) => Number(a.leftPct) - Number(b.leftPct));
 
+  const smells: TimeMark[] = [];
+  AROMAS.forEach((name, idx) => {
+    const ts = smellTs[name];
+    const m = ts ? median(ts) : null;
+    if (m != null && ts.length >= MIN) smells.push({ label: name, idx, leftPct: f.X(m).toFixed(2), t: m, n: ts.length });
+  });
+  smells.sort((a, b) => Number(a.leftPct) - Number(b.leftPct));
+
   const snap = snapGap.length >= MIN ? median(snapGap) : null;
   const brown = brownGap.length >= MIN ? median(brownGap) : null;
 
@@ -1342,6 +1355,7 @@ export function curveAnnotations(roasts: Roast[], alignFc: boolean): CurveAnnota
     phases,
     shades,
     sounds,
+    smells,
     snapVsFc: snap == null ? null : Math.round(snap),
     brownVsFc: brown == null ? null : Math.round(brown),
   };
