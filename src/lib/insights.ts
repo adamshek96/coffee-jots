@@ -1,5 +1,5 @@
 import type { Bean, Roast } from "../types";
-import { avg, curveBands, curveFor, devPct, devWindow, fmt, lossPct, originStamps } from "./calc";
+import { avg, curveBands, curveFor, devPct, devWindow, fmt, lossPct, originStamps, STAMP_COLORS } from "./calc";
 import { FAMILIES, LEVELS, PHASE } from "./constants";
 
 /**
@@ -377,11 +377,15 @@ export function buildInsights(roasts: Roast[], beans: Bean[]): Insight[] {
         .map((s) => ({ k: s.origin, v: String(s.count || 0) })),
       mini: {
         kind: "segs",
+        // The same ink the passport stamps this country, indexed the same
+        // way `originStamps` orders both — this ribbon and that wall of
+        // stamps are two views of the same five rows, so they should read
+        // as the same five colours rather than coincidentally lining up.
         segs: stamps.map((s, i) => ({
           label: s.origin,
           v: (s.count || 0) / total,
           n: s.count || 0,
-          c: FAMILIES[i % FAMILIES.length].c,
+          c: STAMP_COLORS[i % STAMP_COLORS.length],
         })),
       },
     });

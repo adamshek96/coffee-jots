@@ -76,7 +76,14 @@ export interface StampSpec {
   fsDate: string;
 }
 
-const STAMP_COLORS = ["#A9613A", "#575618", "#3B4A6B", "#7A5230", "#4A6B3B"];
+/**
+ * One ink per origin, assigned by chronological position — the same index
+ * `originStamps` hands out, so the Nth stamp here is always the Nth country
+ * you roasted. Exported so the countries insight card can colour its ribbon
+ * to match the passport rather than drawing from the flavour palette, which
+ * made the same country show up two different colours on two screens.
+ */
+export const STAMP_COLORS = ["#A9613A", "#575618", "#3B4A6B", "#7A5230", "#4A6B3B"];
 
 /** Turn an origin into a tilted circular ink stamp spec. */
 export function stampify(s: StampSource, i: number, size: number, locked: boolean, dy = 0, ml = 0): StampSpec {
