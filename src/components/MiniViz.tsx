@@ -14,14 +14,17 @@ import type { Mini } from "../lib/insights";
  * flipped to, which replays the animation; the cards either side render the
  * same shape standing still, so only the one you're looking at moves.
  */
-const H = 50;
-
-export function MiniViz({ mini, live }: { mini: Mini; live: boolean }) {
+export function MiniViz({ mini, live, h = 50 }: { mini: Mini; live: boolean; h?: number }) {
+  const H = h;
+  // Every root claims the full width explicitly. Several of these size their
+  // contents in percentages, and as a flex item with auto width that resolves
+  // against nothing and collapses the whole chart to a sliver.
+  const fill = { width: "100%", minWidth: 0 } as const;
   if (mini.kind === "bars") {
     const max = Math.max(1, ...mini.bars.map((b) => b.n));
-    const fill = mini.c === "rust" ? C.rust : mini.c === "clay" ? C.clayBrew : C.olive;
+    const barColor = mini.c === "rust" ? C.rust : mini.c === "clay" ? C.clayBrew : C.olive;
     return (
-      <div style={{ display: "flex", alignItems: "flex-end", gap: 3, height: H }}>
+      <div style={{ ...fill, display: "flex", alignItems: "flex-end", gap: 3, height: H }}>
         {mini.bars.map((b, i) => (
           <div key={b.label + i} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", height: "100%", justifyContent: "flex-end", gap: 3 }}>
             <div
@@ -30,7 +33,7 @@ export function MiniViz({ mini, live }: { mini: Mini; live: boolean }) {
                 width: "100%",
                 height: (10 + (b.n / max) * 90).toFixed(1) + "%",
                 borderRadius: "3px 3px 1px 1px",
-                background: fill,
+                background: barColor,
                 opacity: b.n ? 1 : 0.22,
                 animationDelay: `${i * 55}ms`,
               }}
@@ -44,8 +47,10 @@ export function MiniViz({ mini, live }: { mini: Mini; live: boolean }) {
 
   if (mini.kind === "segs") {
     return (
-      <div style={{ height: H, display: "flex", flexDirection: "column", justifyContent: "center" }}>
-        <div style={{ display: "flex", height: 18, borderRadius: 6, overflow: "hidden" }}>
+      <div style={{ ...fill, height: H, display: "flex", flexDirection: "column", justifyContent: "center" }}>
+        {/* thickens with the space it's given, so it doesn't float as a hairline
+            in a card-sized art window */}
+        <div style={{ display: "flex", height: Math.max(16, Math.round(H * 0.3)), borderRadius: 7, overflow: "hidden" }}>
           {mini.segs.map((s, i) => (
             <div
               key={s.label + i}
@@ -61,7 +66,7 @@ export function MiniViz({ mini, live }: { mini: Mini; live: boolean }) {
   if (mini.kind === "dots") {
     const span = mini.hi - mini.lo || 1;
     return (
-      <div style={{ position: "relative", height: H }}>
+      <div style={{ ...fill, position: "relative", height: H }}>
         <div style={{ position: "absolute", left: 0, right: 0, top: "50%", height: 1, background: C.hair, opacity: 0.6 }} />
         {mini.dots.map((v, i) => (
           <div
@@ -85,7 +90,7 @@ export function MiniViz({ mini, live }: { mini: Mini; live: boolean }) {
 
   if (mini.kind === "spark") {
     return (
-      <svg viewBox="0 0 100 100" preserveAspectRatio="none" style={{ display: "block", width: "100%", height: H }}>
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" style={{ ...fill, display: "block", height: H }}>
         {mini.fcX ? <rect x={Number(mini.fcX) - 0.3} y="4" width="0.6" height="92" fill={C.muted} opacity={0.45} /> : null}
         <path
           className={live ? "cjDraw" : undefined}
@@ -104,7 +109,7 @@ export function MiniViz({ mini, live }: { mini: Mini; live: boolean }) {
 
   const w = wheelGeom(mini.flavors);
   return (
-    <div className={live ? "cjScaleIn" : undefined} style={{ height: H, display: "flex", justifyContent: "center" }}>
+    <div className={live ? "cjScaleIn" : undefined} style={{ ...fill, height: H, display: "flex", justifyContent: "center" }}>
       <svg viewBox="20 20 160 160" style={{ display: "block", height: H, width: H }}>
         {[w.rings[2], w.rings[4]].map((r, i) => (
           <polygon key={i} points={r.pts} fill="none" stroke={C.hair} strokeWidth={1.6} opacity={0.75} />

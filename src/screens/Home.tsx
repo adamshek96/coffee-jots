@@ -13,11 +13,13 @@ import { useStore } from "../store";
 
 const WEEK = 7 * 24 * 3600 * 1000;
 
-// analytics flip-strip card sizing — fixed so the snap math has something
-// concrete to round against
-const CARD_W = 200;
-const CARD_H = 186;
-const CARD_GAP = 12;
+// Trading-card proportions — 2.5 × 3.5 inches is 1:1.4, and the deck only
+// reads as something you're holding if it keeps that shape. Fixed in px so
+// the snap maths has something concrete to round against.
+const CARD_W = 214;
+const CARD_H = 300;
+const ART_H = 104;
+const CARD_GAP = 14;
 const CARD_STEP = CARD_W + CARD_GAP;
 
 export function Home() {
@@ -412,15 +414,19 @@ export function Home() {
           gap: CARD_GAP,
           overflowX: "auto",
           scrollSnapType: "x mandatory",
-          paddingTop: 10,
-          paddingBottom: 6,
+          paddingTop: 12,
+          paddingBottom: 14,
           margin: "0 -16px",
           paddingLeft: stripPad,
           paddingRight: stripPad,
+          // the cards turn in real space rather than just scaling — what makes
+          // the one in front read as held rather than drawn
+          perspective: 900,
         }}
       >
         {deck.map((c, i) => {
           const active = i === activeCard;
+          const side = i < activeCard ? 1 : -1;
           return (
             <div
               key={c.id}
@@ -431,96 +437,103 @@ export function Home() {
                 flex: "0 0 auto",
                 width: CARD_W,
                 scrollSnapAlign: "center",
-                position: "relative",
                 cursor: "pointer",
               }}
             >
-              {active ? (
-                <>
-                  <div
-                    style={{
-                      position: "absolute",
-                      inset: 0,
-                      background: C.card,
-                      border: `1px solid ${C.hair}`,
-                      borderRadius: 16,
-                      transform: "rotate(-5deg)",
-                    }}
-                  />
-                  <div
-                    style={{
-                      position: "absolute",
-                      inset: 0,
-                      background: C.card,
-                      border: `1px solid ${C.hair}`,
-                      borderRadius: 16,
-                      transform: "rotate(4deg)",
-                    }}
-                  />
-                </>
-              ) : null}
               <div
                 style={{
-                  position: "relative",
-                  background: C.card,
-                  border: `1px solid ${C.hair}`,
-                  borderRadius: 16,
-                  padding: "14px 15px 13px",
+                  background: "#DAD3C3",
+                  borderRadius: 18,
+                  padding: 9,
                   height: CARD_H,
                   display: "flex",
                   flexDirection: "column",
-                  transform: active ? "scale(1)" : "scale(0.92)",
-                  opacity: active ? 1 : 0.6,
-                  boxShadow: active ? "0 8px 16px rgba(36,29,22,0.14)" : "none",
-                  transition: "transform 220ms cubic-bezier(0.22, 0.61, 0.36, 1), opacity 220ms, box-shadow 220ms",
+                  transform: active ? "rotateY(0deg) scale(1)" : `rotateY(${side * 13}deg) scale(0.93)`,
+                  opacity: active ? 1 : 0.72,
+                  // a contact shadow under the card, not a glow around it
+                  boxShadow: active
+                    ? "0 1px 0 rgba(255,255,255,0.65) inset, 0 10px 20px -6px rgba(36,29,22,0.3), 0 2px 5px rgba(36,29,22,0.16)"
+                    : "0 4px 10px -4px rgba(36,29,22,0.2)",
+                  transition:
+                    "transform 260ms cubic-bezier(0.22, 0.61, 0.36, 1), opacity 260ms, box-shadow 260ms",
                 }}
               >
+                {/* the printed face, inset from the card edge like a real one */}
                 <div
                   style={{
-                    fontSize: 10,
-                    textTransform: "uppercase",
-                    letterSpacing: "0.1em",
-                    color: C.muted,
-                    fontWeight: 600,
-                    whiteSpace: "nowrap",
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
+                    flex: 1,
+                    minHeight: 0,
+                    display: "flex",
+                    flexDirection: "column",
+                    background: C.paperLight,
+                    border: `1px solid ${C.hair}`,
+                    borderRadius: 11,
+                    padding: "11px 12px 12px",
                   }}
                 >
-                  {c.label}
-                </div>
-                <div
-                  style={{
-                    fontSize: c.mono ? 26 : 16,
-                    fontWeight: 700,
-                    letterSpacing: "-0.02em",
-                    fontFamily: c.mono ? MONO : GROT,
-                    lineHeight: 1.15,
-                    marginTop: 5,
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                    whiteSpace: "nowrap",
-                  }}
-                >
-                  {c.value}
-                </div>
-                <div
-                  style={{
-                    fontSize: 11,
-                    color: C.muted,
-                    marginTop: 4,
-                    lineHeight: 1.35,
-                    display: "-webkit-box",
-                    WebkitLineClamp: 3,
-                    WebkitBoxOrient: "vertical",
-                    overflow: "hidden",
-                  }}
-                >
-                  {c.note}
-                </div>
-                <div style={{ marginTop: "auto", paddingTop: 10 }}>
-                  {/* remounting on the active card replays its entrance motion */}
-                  <MiniViz key={c.id + (active ? "-live" : "")} mini={c.mini} live={active} />
+                  <div
+                    style={{
+                      fontSize: 9.5,
+                      textTransform: "uppercase",
+                      letterSpacing: "0.12em",
+                      color: C.muted,
+                      fontWeight: 700,
+                      whiteSpace: "nowrap",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                    }}
+                  >
+                    {c.label}
+                  </div>
+                  <div
+                    style={{
+                      fontSize: c.mono ? 30 : 17,
+                      fontWeight: 700,
+                      letterSpacing: "-0.02em",
+                      fontFamily: c.mono ? MONO : GROT,
+                      lineHeight: 1.1,
+                      marginTop: 3,
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {c.value}
+                  </div>
+
+                  {/* art window */}
+                  <div
+                    style={{
+                      marginTop: 10,
+                      flex: 1,
+                      minHeight: 0,
+                      display: "flex",
+                      alignItems: "center",
+                      background: C.field,
+                      border: `1px solid ${C.hair}`,
+                      borderRadius: 8,
+                      padding: "10px 9px",
+                    }}
+                  >
+                    {/* remounting on the active card replays its entrance motion */}
+                    <MiniViz key={c.id + (active ? "-live" : "")} mini={c.mini} live={active} h={ART_H} />
+                  </div>
+
+                  {/* flavour text, the way a card carries it */}
+                  <div
+                    style={{
+                      fontSize: 11,
+                      color: C.muted,
+                      marginTop: 9,
+                      lineHeight: 1.35,
+                      display: "-webkit-box",
+                      WebkitLineClamp: 3,
+                      WebkitBoxOrient: "vertical",
+                      overflow: "hidden",
+                    }}
+                  >
+                    {c.note}
+                  </div>
                 </div>
               </div>
             </div>
