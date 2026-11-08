@@ -503,7 +503,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       startedAt: null,
       preheatAt: null,
       dial: D.heatMax ? Math.ceil(D.heatMax * 0.6) : 0,
-      fan: D.fanOpts ? D.fanOpts[Math.min(1, D.fanOpts.length - 1)] : null,
+      // Start on the highest fan setting. Low was the old default and it's the
+      // wrong one for a popper — you want full airflow from the charge.
+      fan: D.fanOpts ? D.fanOpts[D.fanOpts.length - 1] : null,
       watts: (METRICS[device.metric] || METRICS.watts).start,
       events: {},
       coolStartedAt: null,

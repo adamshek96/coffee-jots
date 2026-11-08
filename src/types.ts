@@ -10,6 +10,7 @@ export type MilestoneKey =
   | "browning"
   | "fc"
   | "fcEnds"
+  | "sc"
   | "extend"
   | "cooling"
   | "drop";

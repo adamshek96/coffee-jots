@@ -77,6 +77,7 @@ export function RoastDetail() {
       browning: "BR",
       fc: "FC",
       fcEnds: "FE",
+      sc: "SC",
       cooling: "CO",
       drop: "DR",
     };

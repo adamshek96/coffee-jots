@@ -135,6 +135,7 @@ export const KEYS: MilestoneKey[] = [
   "browning",
   "fc",
   "fcEnds",
+  "sc",
   "cooling",
   "drop",
 ];
@@ -146,6 +147,7 @@ export const MS: { key: MilestoneKey; label: string; hint: string }[] = [
   { key: "browning", label: "Browning", hint: "maillard, smells bready" },
   { key: "fc", label: "First Crack", hint: "first snaps" },
   { key: "fcEnds", label: "FC Ends", hint: "cracking slows" },
+  { key: "sc", label: "Second Crack", hint: "sharper, faster snaps — Vienna territory" },
   { key: "cooling", label: "Cooling", hint: "heat off, fan high, coasting" },
   { key: "drop", label: "Drop", hint: "ends the roast, stops the clock" },
 ];
@@ -169,7 +171,7 @@ export const RECIPE_KEYS: { key: MilestoneKey; label: string }[] = [
  * has one honest use — see crackDuration() in calc.ts — so it stays on the
  * rail, just without the air of being required.
  */
-export const OPTIONAL_MS: MilestoneKey[] = ["preheat", "fcEnds", "cooling"];
+export const OPTIONAL_MS: MilestoneKey[] = ["preheat", "fcEnds", "sc", "cooling"];
 
 // origins offered as ghost stamps in the Passport
 export const GHOST_ORIGINS = ["Costa Rica", "Indonesia", "Yemen", "Rwanda", "Honduras", "Peru", "Panama", "Burundi"];

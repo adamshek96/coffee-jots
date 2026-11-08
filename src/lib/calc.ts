@@ -354,6 +354,45 @@ export const crackDuration = (r: RoastLike): number | null => {
   return d > 0 ? d : null;
 };
 
+export interface DialHint {
+  dial: number;
+  /** What this dial typically reads, to the nearest 5. */
+  watts: number;
+  /** How many past readings stand behind it. */
+  n: number;
+  /** Half the p25–p75 spread, rounded — how tightly it actually clusters. */
+  spread: number;
+}
+
+/** Below this the "usually reads" claim is a guess, not a pattern. */
+const DIAL_HINT_MIN = 8;
+
+/**
+ * What this machine reads at a given dial position, learned from the journal.
+ *
+ * A dial is a position, not a power setting — the watts it lands on are a
+ * property of the machine and the mains, and this journal shows them landing
+ * in a very tight band: 196 readings at dial 3 sit between 905 and 915.
+ * Knowing that turns "move the dial, then tap +10 eleven times" into one tap.
+ *
+ * Scoped to one roaster, since a different machine is a different answer.
+ */
+export function dialWatts(roasts: Roast[], dial: number, deviceName?: string): DialHint | null {
+  const vals: number[] = [];
+  for (const r of roasts) {
+    if (deviceName && r.deviceName && r.deviceName !== deviceName) continue;
+    for (const p of readings(r)) if (p.dial === dial && p.watts) vals.push(p.watts);
+  }
+  if (vals.length < DIAL_HINT_MIN) return null;
+  vals.sort((a, b) => a - b);
+  return {
+    dial,
+    watts: Math.round(percentile(vals, 0.5) / 5) * 5,
+    n: vals.length,
+    spread: Math.round((percentile(vals, 0.75) - percentile(vals, 0.25)) / 2),
+  };
+}
+
 export interface DriftStretch {
   roastId: string;
   batch: number;

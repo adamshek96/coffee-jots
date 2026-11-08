@@ -3,31 +3,33 @@ import type { CSSProperties } from "react";
 import { FLIP, FlipReadout } from "../components/FlipReadout";
 import { MilestoneSheet } from "../components/MilestoneSheet";
 import { DangerAction, S } from "../components/ui";
-import { dirArrow, fmt, fmtSigned, heatMarksOf, ramp } from "../lib/calc";
+import { dialWatts, dirArrow, fmt, fmtSigned, heatMarksOf, ramp } from "../lib/calc";
 import { C, MONO, MS, PHASE, SHADES, SOUNDS } from "../lib/constants";
 import { haptic } from "../lib/haptics";
 import { keepAwake } from "../lib/wakeLock";
 import { useStore } from "../store";
 import type { MilestoneKey } from "../types";
 
-const screw = (deg: number): CSSProperties => ({
-  position: "absolute",
-  width: 9,
-  height: 9,
-  borderRadius: "50%",
-  background: `linear-gradient(${deg}deg, transparent 42%, #6F6757 42%, #6F6757 58%, transparent 58%), radial-gradient(circle at 35% 35%, #E4DDCD, #948B77)`,
-});
-
-const machineBtn: CSSProperties = {
-  borderRadius: 11,
-  border: "1px solid #A79E8C",
-  background: "linear-gradient(180deg,#E4DDCD,#D5CDBB)",
+/**
+ * Soft clay, not machined metal. The panel used to carry bolt heads in its
+ * corners and a brushed-steel gradient, which made the one screen you use
+ * with wet hands look like a different product from the journal around it —
+ * and from the clay roaster sitting on the home screen. Matte surfaces, deep
+ * radii, diffuse shadows: the same material as the rest of the app.
+ */
+const clayBtn: CSSProperties = {
+  borderRadius: 15,
+  border: "none",
+  background: "#E7E1D2",
   fontFamily: MONO,
   fontWeight: 700,
   cursor: "pointer",
   color: "#3A342B",
-  boxShadow: "0 2px 0 rgba(122,113,95,0.55)",
+  boxShadow: "0 2px 5px rgba(36,29,22,0.11), inset 0 1px 0 rgba(255,255,255,0.6)",
 };
+
+/** How far you drag for one step on the meter. */
+const PX_PER_STEP = 7;
 
 export function LiveRoast() {
   const store = useStore();
@@ -37,6 +39,8 @@ export function LiveRoast() {
   const [typingWatts, setTypingWatts] = useState(false);
   const [wattDraft, setWattDraft] = useState("");
   const [logOpen, setLogOpen] = useState(false);
+  /** In-flight meter drag. A ref, so scrubbing doesn't re-render per pixel. */
+  const dragRef = useRef<{ x: number; w: number; moved: boolean } | null>(null);
 
   /**
    * Which milestone just landed, so only that tile plays the confirmation.
@@ -135,6 +139,19 @@ export function LiveRoast() {
     const r = step ? recipe.find((s) => s.key === step.key) : null;
     if (step && r) recipeNext = { label: step.label, dial: r.dial };
   }
+
+  /**
+   * The reading to offer for the dial you're on. The batch you're chasing wins
+   * when it sat at this same dial — that's the specific answer to "what did I
+   * do last time" — and the journal's own median for this machine stands in
+   * otherwise. Hidden once you're already on it, so the chip only ever appears
+   * when there's something to change.
+   */
+  const ghostW = refNext && refNext.dial === a.dial ? refNext.watts : null;
+  const learned = ghostW == null && D.axis === "watts" ? dialWatts(st.roasts, a.dial, a.deviceName) : null;
+  const suggestW = dropped ? null : (ghostW ?? learned?.watts ?? null);
+  const suggestLabel =
+    ghostW != null ? `B${a.ghost?.batch} ran dial ${a.dial}` : learned ? `dial ${a.dial} usually reads` : "";
 
   const isLocked = (k: MilestoneKey): boolean => {
     if (dropped) return true;
@@ -265,23 +282,18 @@ export function LiveRoast() {
             position: "relative",
             display: "flex",
             flexDirection: "column",
-            background: "linear-gradient(180deg, #CFC7B8, #BFB6A5)",
-            border: "1px solid #A79E8C",
-            borderRadius: 20,
-            padding: 14,
-            boxShadow: "inset 0 1px 0 rgba(255,255,255,0.45), 0 10px 24px rgba(36,29,22,0.12)",
+            background: "#CDC6B6",
+            border: "none",
+            borderRadius: 26,
+            padding: 13,
+            boxShadow: "inset 0 1px 0 rgba(255,255,255,0.5), 0 14px 30px rgba(36,29,22,0.13)",
           }}
         >
-          <div style={{ ...screw(45), top: 8, left: 8 }} />
-          <div style={{ ...screw(-40), top: 8, right: 8 }} />
-          <div style={{ ...screw(80), bottom: 8, left: 8 }} />
-          <div style={{ ...screw(10), bottom: 8, right: 8 }} />
-
           <div
             style={{
               background: FLIP.bezel,
-              borderRadius: 13,
-              boxShadow: "inset 0 2px 10px rgba(0,0,0,0.55)",
+              borderRadius: 18,
+              boxShadow: "inset 0 2px 10px rgba(0,0,0,0.45)",
               padding: "12px 10px 10px",
               display: "flex",
               alignItems: "stretch",
@@ -340,34 +352,71 @@ export function LiveRoast() {
                   }}
                 />
               ) : (
-                <button
-                  onClick={() => {
-                    setWattDraft(String(a.watts));
-                    setTypingWatts(true);
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onPointerDown={(e) => {
+                    // Capture is a nicety — it keeps the drag alive if your
+                    // thumb slides off the readout. If the browser refuses it,
+                    // carry on regardless: losing it costs a little tracking,
+                    // but bailing here would take tap-to-type down with it.
+                    try {
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                    } catch {
+                      /* no capture, still draggable */
+                    }
+                    dragRef.current = { x: e.clientX, w: a.watts, moved: false };
                   }}
-                  style={{
-                    background: "none",
-                    border: "none",
-                    padding: 0,
-                    cursor: "pointer",
-                    width: "100%",
+                  onPointerMove={(e) => {
+                    const d = dragRef.current;
+                    if (!d) return;
+                    const dx = e.clientX - d.x;
+                    // a few pixels of slop so a tap with a shaky thumb is still a tap
+                    if (!d.moved && Math.abs(dx) < 6) return;
+                    d.moved = true;
+                    const next = Math.max(0, d.w + Math.round(dx / PX_PER_STEP) * SP[1]);
+                    if (next !== a.watts) {
+                      patchA({ watts: next });
+                      haptic("tick");
+                    }
                   }}
-                  aria-label={`${D.label} ${a.watts} ${D.unit}, tap to type`}
+                  onPointerUp={() => {
+                    const d = dragRef.current;
+                    dragRef.current = null;
+                    // never moved, so it was a tap: fall through to typing
+                    if (d && !d.moved) {
+                      setWattDraft(String(a.watts));
+                      setTypingWatts(true);
+                    }
+                  }}
+                  onPointerCancel={() => {
+                    dragRef.current = null;
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "ArrowUp" || e.key === "ArrowRight") patchA({ watts: a.watts + SP[1] });
+                    if (e.key === "ArrowDown" || e.key === "ArrowLeft") patchA({ watts: Math.max(0, a.watts - SP[1]) });
+                    if (e.key === "Enter" || e.key === " ") {
+                      setWattDraft(String(a.watts));
+                      setTypingWatts(true);
+                    }
+                  }}
+                  style={{ cursor: "ew-resize", width: "100%", touchAction: "none", userSelect: "none" }}
+                  aria-label={`${D.label} ${a.watts} ${D.unit}. Drag sideways to adjust, tap to type.`}
                 >
                   <FlipReadout value={String(a.watts)} size={24} />
-                </button>
+                </div>
               )}
               <div
                 style={{
                   fontSize: 9,
-                  letterSpacing: "0.18em",
+                  letterSpacing: "0.08em",
                   color: FLIP.label,
                   textTransform: "uppercase",
                   marginTop: 8,
                   whiteSpace: "nowrap",
                 }}
               >
-                {typingWatts ? "enter" : D.unit + " · tap"}
+                {typingWatts ? "enter" : D.unit + " · drag/tap"}
               </div>
             </div>
           </div>
@@ -544,7 +593,7 @@ export function LiveRoast() {
                     <button
                       onClick={() => patchA({ dial: Math.max(1, a.dial - 1) })}
                       className="pressS"
-                      style={{ ...machineBtn, width: 46, height: 48, fontSize: 18, flexShrink: 0 }}
+                      style={{ ...clayBtn, width: 46, height: 48, fontSize: 18, flexShrink: 0 }}
                     >
                       −
                     </button>
@@ -565,7 +614,7 @@ export function LiveRoast() {
                     <button
                       onClick={() => patchA({ dial: Math.min(D.heatMax, a.dial + 1) })}
                       className="pressS"
-                      style={{ ...machineBtn, width: 46, height: 48, fontSize: 18, flexShrink: 0 }}
+                      style={{ ...clayBtn, width: 46, height: 48, fontSize: 18, flexShrink: 0 }}
                     >
                       +
                     </button>
@@ -594,7 +643,7 @@ export function LiveRoast() {
                         onClick={() => patchA({ fan: f })}
                         className="pressS"
                         style={{
-                          ...machineBtn,
+                          ...clayBtn,
                           flex: 1,
                           height: 48,
                           fontSize: 12,
@@ -622,13 +671,50 @@ export function LiveRoast() {
               >
                 {D.axis === "watts" ? "Watt meter" : "Bean probe · " + D.unit}
               </div>
+              {/* One tap for the reading this dial almost always lands on.
+                  A dial position isn't a power setting — the watts that follow
+                  it are a property of the machine, and they repeat. Chasing
+                  them with +10 eleven times was the worst part of this screen. */}
+              {suggestW != null ? (
+                <button
+                  onClick={() => patchA({ watts: suggestW })}
+                  disabled={suggestW === a.watts}
+                  className="pressS"
+                  style={{
+                    ...clayBtn,
+                    width: "100%",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 10,
+                    padding: "10px 14px",
+                    marginBottom: 7,
+                    fontSize: 11,
+                    letterSpacing: "0.04em",
+                    // Already on it: say so rather than vanishing. A chip that
+                    // disappears on tap shunts every button under it upward,
+                    // which is the last thing you want mid-roast.
+                    ...(suggestW === a.watts
+                      ? { background: "#DCD5C4", color: "#6B6154", cursor: "default", boxShadow: "none" }
+                      : { background: C.olive, color: C.cream }),
+                  }}
+                >
+                  <span style={{ textAlign: "left", minWidth: 0, fontWeight: 400, opacity: 0.9, lineHeight: 1.3 }}>
+                    {suggestW === a.watts ? "matched · " + suggestLabel : suggestLabel}
+                  </span>
+                  <span style={{ fontSize: 16, fontWeight: 700, flexShrink: 0 }}>
+                    {suggestW}
+                    {D.unit}
+                  </span>
+                </button>
+              ) : null}
               <div style={{ display: "flex", gap: 7 }}>
                 {[-SP[0], -SP[1], SP[1], SP[0]].map((d) => (
                   <button
                     key={d}
                     onClick={() => patchA({ watts: Math.max(0, a.watts + d) })}
                     className="pressS"
-                    style={{ ...machineBtn, flex: 1, height: 48, fontSize: 13 }}
+                    style={{ ...clayBtn, flex: 1, height: 48, fontSize: 13 }}
                   >
                     {(d > 0 ? "+" : "−") + Math.abs(d)}
                   </button>
@@ -654,7 +740,7 @@ export function LiveRoast() {
                     <button
                       onClick={() => patchA({ coolDuration: Math.max(30, a.coolDuration - 30) })}
                       className="pressS"
-                      style={{ ...machineBtn, flex: 1, height: 48, fontSize: 13 }}
+                      style={{ ...clayBtn, flex: 1, height: 48, fontSize: 13 }}
                     >
                       −30s
                     </button>
@@ -664,7 +750,7 @@ export function LiveRoast() {
                     <button
                       onClick={() => patchA({ coolDuration: a.coolDuration + 30 })}
                       className="pressS"
-                      style={{ ...machineBtn, flex: 1, height: 48, fontSize: 13 }}
+                      style={{ ...clayBtn, flex: 1, height: 48, fontSize: 13 }}
                     >
                       +30s
                     </button>
