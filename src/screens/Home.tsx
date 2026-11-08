@@ -16,9 +16,9 @@ const WEEK = 7 * 24 * 3600 * 1000;
 // Trading-card proportions — 2.5 × 3.5 inches is 1:1.4, and the deck only
 // reads as something you're holding if it keeps that shape. Fixed in px so
 // the snap maths has something concrete to round against.
-const CARD_W = 214;
-const CARD_H = 300;
-const ART_H = 104;
+const CARD_W = 244;
+const CARD_H = 342;
+const ART_H = 100;
 const CARD_GAP = 14;
 const CARD_STEP = CARD_W + CARD_GAP;
 
@@ -518,6 +518,51 @@ export function Home() {
                     {/* remounting on the active card replays its entrance motion */}
                     <MiniViz key={c.id + (active ? "-live" : "")} mini={c.mini} live={active} h={ART_H} />
                   </div>
+
+                  {/* the stat line */}
+                  {c.stats.length ? (
+                    <div
+                      style={{
+                        display: "flex",
+                        gap: 6,
+                        marginTop: 9,
+                        paddingTop: 8,
+                        borderTop: `1px solid ${C.hair}`,
+                      }}
+                    >
+                      {c.stats.map((s) => (
+                        <div key={s.k} style={{ flex: 1, minWidth: 0 }}>
+                          <div
+                            style={{
+                              fontSize: 8,
+                              textTransform: "uppercase",
+                              letterSpacing: "0.07em",
+                              color: C.faint,
+                              fontWeight: 700,
+                              whiteSpace: "nowrap",
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                            }}
+                          >
+                            {s.k}
+                          </div>
+                          <div
+                            style={{
+                              fontFamily: MONO,
+                              fontSize: 12,
+                              fontWeight: 700,
+                              marginTop: 1,
+                              whiteSpace: "nowrap",
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                            }}
+                          >
+                            {s.v}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
 
                   {/* flavour text, the way a card carries it */}
                   <div
