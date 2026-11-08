@@ -1,5 +1,5 @@
-import { FAMILIES, KEYS, SHADES, SOUNDS } from "./constants";
-import type { EventMap, HeatMark, MilestoneKey, Roast } from "../types";
+import { FAMILIES, KEYS, PHASE, SHADES, SOUNDS } from "./constants";
+import type { EventMap, HeatMark, MilestoneKey, Observation, Roast } from "../types";
 
 /** 65 -> "1:05" */
 export function fmt(s: number): string {
@@ -411,6 +411,198 @@ export const crackDuration = (r: RoastLike): number | null => {
   const d = ev.fcEnds.t - ev.fc.t;
   return d > 0 ? d : null;
 };
+
+export interface PhaseSeg {
+  key: string;
+  label: string;
+  /** Seconds this phase ran. */
+  d: number;
+}
+
+/**
+ * Drying / Maillard / Development, as the seconds each actually ran — the
+ * phase breakdown a roast's own milestones support. Returns whichever
+ * phases that roast has the marks for; a roast with no yellowing tap, say,
+ * just has no Drying segment rather than a zero-width one.
+ *
+ * Split out from the chart geometry below because a card can want the
+ * phase breakdown without the curve, or the curve without it — the finish
+ * screen and the detail screen each ask for a different mix.
+ */
+export function phaseBreakdown(r: RoastLike): { phases: PhaseSeg[]; total: number } {
+  const ev = r.events || {};
+  const dw = devWindow(r);
+  const phases: PhaseSeg[] = [];
+  if (ev.yellowing) phases.push({ key: "drying", label: "Drying", d: ev.yellowing.t });
+  if (ev.yellowing && ev.fc) phases.push({ key: "maillard", label: "Maillard", d: ev.fc.t - ev.yellowing.t });
+  if (dw) phases.push({ key: "development", label: "Development", d: dw.seconds });
+  return { phases, total: phases.reduce((x, p) => x + p.d, 0) || 1 };
+}
+
+export interface CurveChartDot {
+  x: string;
+  y: string;
+  tag: string;
+  /** A free-standing heat mark rather than a named milestone — drawn smaller. */
+  mark: boolean;
+  /** The time label under this point, or "" where it would collide with the last one shown. */
+  tl: string;
+  tagShift: string;
+}
+
+export interface CurveChartGeom {
+  curvePath: string;
+  curveDots: CurveChartDot[];
+  /** A second roast's curve, overlaid for comparison — null when there isn't one. */
+  comparePath: string | null;
+  shadeSegs: { left: string; w: string; c: string }[];
+  yTicks: { topPct: string; label: string }[];
+  phaseRects: { left: string; w: string; fill: string }[];
+  /** The heat dial's own shape, as a staircase — "" when the device has no dial. */
+  dialPath: string;
+}
+
+const EMPTY_CURVE_GEOM: CurveChartGeom = {
+  curvePath: "",
+  curveDots: [],
+  comparePath: null,
+  shadeSegs: [],
+  yTicks: [],
+  phaseRects: [],
+  dialPath: "",
+};
+
+/**
+ * Everything the detailed watts-curve card draws, as one geometry object —
+ * the curve itself, a milestone dot and tag on every point, the bean-colour
+ * strip, the phase-tint bands behind the line, the axis ticks, and the heat
+ * dial's own staircase. One function because every piece of it shares the
+ * same X(t)/Y(watts) mapping; computing them separately would mean passing
+ * that mapping across a function boundary or risking two pieces drawn to
+ * two subtly different scales.
+ *
+ * `dialMax` is the device's own — pass the live snapshot's `heatMax` for a
+ * roast still in progress, or look it up by device name for a saved one, the
+ * way the two callers of this each already know how to.
+ *
+ * `cmpR` overlays a second roast's curve on the same axes, clamped to this
+ * roast's own domain so a longer comparison roast doesn't stretch the chart.
+ */
+export function curveChartGeom(
+  r: RoastLike & { observations?: Observation[] },
+  dialMax: number,
+  cmpR?: { events?: EventMap } | null,
+): CurveChartGeom {
+  const ev = r.events || {};
+  const pts = readings(r);
+  if (pts.length < 2) return EMPTY_CURVE_GEOM;
+
+  const dropT = ev.drop ? ev.drop.t : r.durationSec || pts[pts.length - 1].t;
+  const maxT = dropT || pts[pts.length - 1].t || 1;
+  // A preheat tap sits at negative time, so the x-domain starts at min(0, t).
+  const minT = Math.min(0, ...pts.map((p) => p.t));
+  const spanT = maxT - minT || 1;
+  const ws = pts.map((p) => p.watts);
+  let lo = Math.min(...ws);
+  let hi = Math.max(...ws);
+  const span = Math.max(40, hi - lo);
+  // Neither watts nor a probe reading goes below zero, so the axis doesn't.
+  lo = Math.max(0, Math.floor((lo - span * 0.18) / 10) * 10);
+  hi = Math.ceil((hi + span * 0.18) / 10) * 10;
+  const X = (t: number) => 4 + ((t - minT) / spanT) * 92;
+  const Y = (w: number) => 8 + (1 - (w - lo) / (hi - lo)) * 84;
+
+  const curvePath = pts.map((p, i) => (i ? "L" : "M") + X(p.t).toFixed(2) + "," + Y(p.watts).toFixed(2)).join(" ");
+
+  let lastLabel = -99;
+  let lastTag = -99;
+  let tagAlt = false;
+  const curveDots: CurveChartDot[] = pts.map((p) => {
+    const xp = X(p.t);
+    const showTl = xp - lastLabel >= 9;
+    if (showTl) lastLabel = xp;
+    if (xp - lastTag < 8) tagAlt = !tagAlt;
+    else tagAlt = false;
+    lastTag = xp;
+    return {
+      x: xp.toFixed(2),
+      y: Y(p.watts).toFixed(2),
+      tag: p.key ? CURVE_TAGS[p.key] || "" : "",
+      mark: p.key === null,
+      tl: showTl ? fmtSigned(p.t) : "",
+      tagShift: tagAlt ? "-320%" : "-190%",
+    };
+  });
+
+  let comparePath: string | null = null;
+  if (cmpR) {
+    const cev = cmpR.events || {};
+    const cpts = (KEYS.map((k) => cev[k] || null).filter(Boolean) as { t: number; watts: number }[]).sort(
+      (a, b) => a.t - b.t,
+    );
+    comparePath = cpts
+      .map(
+        (p, i) =>
+          (i ? "L" : "M") + X(Math.min(p.t, maxT)).toFixed(2) + "," + Y(Math.max(lo, Math.min(hi, p.watts))).toFixed(2),
+      )
+      .join(" ");
+  }
+
+  // Prefer the free-running observation timeline; fall back to the per-event
+  // shades that roasts logged before observations existed still carry.
+  const shadeSegs: { left: string; w: string; c: string }[] = [];
+  const shadeObs = (r.observations || []).filter((o) => o.shade != null).sort((x, y) => x.t - y.t);
+  if (shadeObs.length) {
+    shadeObs.forEach((o, i) => {
+      const t1 = shadeObs[i + 1] ? shadeObs[i + 1].t : dropT;
+      shadeSegs.push({ left: X(o.t).toFixed(2), w: (X(t1) - X(o.t)).toFixed(2), c: SHADES[o.shade!].c });
+    });
+  } else {
+    const kk = KEYS.filter((k) => ev[k]).sort((a, b) => ev[a]!.t - ev[b]!.t);
+    kk.forEach((k, i) => {
+      const e = ev[k]!;
+      const nxt = kk[i + 1] ? ev[kk[i + 1]]! : null;
+      if (e.shade == null) return;
+      // Share the curve's x-mapping so the strip lines up when a preheat
+      // point pushes the domain negative.
+      shadeSegs.push({ left: X(e.t).toFixed(2), w: (X(nxt ? nxt.t : dropT) - X(e.t)).toFixed(2), c: SHADES[e.shade].c });
+    });
+  }
+
+  const mid = Math.round((lo + hi) / 2 / 10) * 10;
+  const yTicks = [hi, mid, lo].map((w) => ({ topPct: Y(w).toFixed(2), label: String(w) }));
+
+  const dw = devWindow(r);
+  const rects: { left: number; w: number; fill: string }[] = [];
+  if (ev.yellowing) rects.push({ left: X(0), w: X(ev.yellowing.t) - X(0), fill: PHASE.drying + "2E" });
+  if (ev.yellowing && ev.fc)
+    rects.push({ left: X(ev.yellowing.t), w: X(ev.fc.t) - X(ev.yellowing.t), fill: PHASE.maillard + "2E" });
+  if (dw) rects.push({ left: X(dw.start), w: X(dw.end) - X(dw.start), fill: PHASE.development + "2E" });
+  const phaseRects = rects.map((x) => ({ left: x.left.toFixed(2), w: x.w.toFixed(2), fill: x.fill }));
+
+  // The dial's own shape, as a staircase — the recipe you actually ran, the
+  // same thing "preheat on 4, drop to 3, up to 5 at browning" was describing
+  // in prose before there was anywhere to draw it. Shares the curve's own
+  // X-mapping so the two lines stay lined up.
+  let dialPath = "";
+  if (dialMax > 1) {
+    const dialPts = pts.filter((p): p is typeof p & { dial: number } => p.dial != null);
+    if (dialPts.length >= 2) {
+      const Yd = (d: number) => (1 - (d - 1) / (dialMax - 1)) * 100;
+      const segs: string[] = [`M${X(dialPts[0].t).toFixed(2)},${Yd(dialPts[0].dial).toFixed(2)}`];
+      for (let i = 1; i < dialPts.length; i++) {
+        const prevD = dialPts[i - 1].dial;
+        segs.push(`L${X(dialPts[i].t).toFixed(2)},${Yd(prevD).toFixed(2)}`);
+        segs.push(`L${X(dialPts[i].t).toFixed(2)},${Yd(dialPts[i].dial).toFixed(2)}`);
+      }
+      // hold the last reading out to where the curve ends
+      segs.push(`L${X(maxT).toFixed(2)},${Yd(dialPts[dialPts.length - 1].dial).toFixed(2)}`);
+      dialPath = segs.join(" ");
+    }
+  }
+
+  return { curvePath, curveDots, comparePath, shadeSegs, yTicks, phaseRects, dialPath };
+}
 
 export interface DialHint {
   dial: number;

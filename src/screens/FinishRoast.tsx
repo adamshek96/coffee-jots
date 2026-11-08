@@ -1,7 +1,8 @@
 import { ClayObject } from "../components/ClayObject";
+import { CurveChart, PhaseBreakdown } from "../components/RoastCharts";
 import { buildScale, steamScale, tuneScale } from "../lib/models/scale";
 import { S, ScreenHeader } from "../components/ui";
-import { avg, devPct } from "../lib/calc";
+import { avg, curveChartGeom, devPct, devWindow, heatMarksOf, phaseBreakdown } from "../lib/calc";
 import { C, EVEN_CAPTIONS, EVEN_DOTS, LEVELS, MONO, ROAST_TAGS } from "../lib/constants";
 import { useStore } from "../store";
 
@@ -11,6 +12,20 @@ export function FinishRoast() {
 
   const rw = parseFloat(st.postWeight);
   const hasLoss = rw > 0 && a.greenWeight > 0;
+
+  // The same curve the detail screen draws, for the same reason it's there:
+  // this is the moment you're about to rate and tag what happened, and the
+  // shape of the roast is the thing you're judging it against. Compared
+  // against the most recent past roast of this bean automatically — there's
+  // no manual picker here the way the detail screen has one, since every
+  // other roast in the journal is already "before this one."
+  const sibs = st.roasts.filter((x) => x.beanName === a.beanName && x.events && x.events.drop);
+  const autoCmp = sibs.sort((x, y) => y.createdAt - x.createdAt)[0] || null;
+  const dialMax = a.device.heatMax || 7;
+  const chart = curveChartGeom(a, dialMax, autoCmp);
+  const { phases, total: pTotal } = phaseBreakdown(a);
+  const marks = heatMarksOf(a);
+  const dw = devWindow(a);
 
   /**
    * What this roast's development looks like next to the ones you rated well —
@@ -129,6 +144,27 @@ export function FinishRoast() {
           </div>
         ) : null}
       </div>
+
+      {/* curve — the same chart the detail screen draws, seen before you've
+          rated or tagged anything, since it's the thing you're about to
+          judge those against */}
+      <div style={{ ...S.card, marginTop: 12 }}>
+        <div style={{ ...S.sectionLabel, marginBottom: 4 }}>{(a.axis || "watts") + " curve"}</div>
+        <div style={{ fontSize: 12, color: C.muted, marginBottom: 10 }}>
+          {autoCmp
+            ? `Against batch #${autoCmp.batch || 1}, the last roast of this bean.`
+            : "This roast — nothing else of this bean to compare it to yet."}
+        </div>
+        <CurveChart geom={chart} axisLabel={a.axis || "watts"} dialMax={dialMax} />
+      </div>
+
+      {/* phase breakdown */}
+      {phases.length > 0 ? (
+        <div style={{ ...S.card, marginTop: 12 }}>
+          <div style={{ ...S.sectionLabel, marginBottom: 10 }}>Phase breakdown</div>
+          <PhaseBreakdown phases={phases} total={pTotal} marks={marks} dw={dw} unit={a.unit} />
+        </div>
+      ) : null}
 
       {/* roast level */}
       <div style={{ ...S.card, marginTop: 12 }}>

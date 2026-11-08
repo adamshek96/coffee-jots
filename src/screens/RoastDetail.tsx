@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { StaticWheel, WheelChips } from "../components/FlavorWheel";
+import { CurveChart, PhaseBreakdown } from "../components/RoastCharts";
 import { S, ScreenHeader } from "../components/ui";
 import { ClayObject } from "../components/ClayObject";
 import { CoffeeBag } from "../components/CoffeeBag";
@@ -7,18 +8,19 @@ import { bagArtFor } from "../lib/bagArt";
 import {
   avg,
   crackDuration,
+  curveChartGeom,
   curveFor,
   devPct,
   devWindow,
-  dirArrow,
   fmt,
   fmtSigned,
   heatMarksOf,
   lossPct,
+  phaseBreakdown,
   readings,
 } from "../lib/calc";
 import { buildPopper, tunePopper } from "../lib/models/popper";
-import { C, KEYS, LEVELS, MONO, MS, PHASE, SHADES } from "../lib/constants";
+import { C, KEYS, LEVELS, MONO, MS, SHADES } from "../lib/constants";
 import { useStore } from "../store";
 
 export function RoastDetail() {
@@ -55,17 +57,6 @@ export function RoastDetail() {
   const pts = readings(r);
   const hasCurve = pts.length >= 2;
   const dropT = ev.drop ? ev.drop.t : r.durationSec || (pts.length ? pts[pts.length - 1].t : 0);
-
-  let curvePath = "";
-  let curveDots: { x: string; y: string; tag: string; mark: boolean; tl: string; tagShift: string }[] = [];
-  let comparePath: string | null = null;
-  let shadeSegs: { left: string; w: string; c: string }[] = [];
-  let yTicks: { topPct: string; label: string }[] = [];
-  let phaseRects: { left: string; w: string; fill: string }[] = [];
-  // The dial's own shape, as a staircase — the recipe you actually ran, the
-  // same thing "preheat on 4, drop to 3, up to 5 at browning" was describing
-  // in prose before there was anywhere to draw it.
-  let dialPath = "";
   const dw = devWindow(r);
   const marks = heatMarksOf(r);
   // Where the heat sat at the moment that decided the roast.
@@ -86,125 +77,12 @@ export function RoastDetail() {
   const effectiveCmpId = st.compareId || autoCmp?.id || null;
   const cmpR = effectiveCmpId ? st.roasts.find((x) => x.id === effectiveCmpId) : null;
 
-  if (hasCurve) {
-    const maxT = dropT || pts[pts.length - 1].t || 1;
-    // A preheat tap sits at negative time, so the x-domain starts at min(0, t).
-    const minT = Math.min(0, ...pts.map((p) => p.t));
-    const spanT = maxT - minT || 1;
-    const ws = pts.map((p) => p.watts);
-    let lo = Math.min(...ws);
-    let hi = Math.max(...ws);
-    const span = Math.max(40, hi - lo);
-    // Neither watts nor a probe reading goes below zero, so the axis doesn't.
-    lo = Math.max(0, Math.floor((lo - span * 0.18) / 10) * 10);
-    hi = Math.ceil((hi + span * 0.18) / 10) * 10;
-    const X = (t: number) => 4 + ((t - minT) / spanT) * 92;
-    const Y = (w: number) => 8 + (1 - (w - lo) / (hi - lo)) * 84;
-    curvePath = pts.map((p, i) => (i ? "L" : "M") + X(p.t).toFixed(2) + "," + Y(p.watts).toFixed(2)).join(" ");
-    const TAGS: Record<string, string> = {
-      preheat: "PH",
-      charge: "CH",
-      yellowing: "YE",
-      browning: "BR",
-      fc: "FC",
-      fcEnds: "FE",
-      sc: "SC",
-      cooling: "CO",
-      drop: "DR",
-    };
-    let lastLabel = -99;
-    let lastTag = -99;
-    let tagAlt = false;
-    curveDots = pts.map((p) => {
-      const xp = X(p.t);
-      const showTl = xp - lastLabel >= 9;
-      if (showTl) lastLabel = xp;
-      if (xp - lastTag < 8) tagAlt = !tagAlt;
-      else tagAlt = false;
-      lastTag = xp;
-      return {
-        x: xp.toFixed(2),
-        y: Y(p.watts).toFixed(2),
-        tag: p.key ? TAGS[p.key] : "",
-        mark: p.key === null,
-        tl: showTl ? fmtSigned(p.t) : "",
-        tagShift: tagAlt ? "-320%" : "-190%",
-      };
-    });
-    if (cmpR) {
-      const cpts = (KEYS.map((k) => cmpR.events[k] || null).filter(Boolean) as { t: number; watts: number }[]).sort(
-        (a, b) => a.t - b.t,
-      );
-      comparePath = cpts
-        .map(
-          (p, i) =>
-            (i ? "L" : "M") +
-            X(Math.min(p.t, maxT)).toFixed(2) +
-            "," +
-            Y(Math.max(lo, Math.min(hi, p.watts))).toFixed(2),
-        )
-        .join(" ");
-    }
-    // Prefer the free-running observation timeline; fall back to the per-event
-    // shades that roasts logged before observations existed still carry.
-    const shadeObs = (r.observations || []).filter((o) => o.shade != null).sort((x, y) => x.t - y.t);
-    if (shadeObs.length) {
-      shadeObs.forEach((o, i) => {
-        const t1 = shadeObs[i + 1] ? shadeObs[i + 1].t : dropT;
-        shadeSegs.push({
-          left: X(o.t).toFixed(2),
-          w: (X(t1) - X(o.t)).toFixed(2),
-          c: SHADES[o.shade!].c,
-        });
-      });
-    } else {
-      const kk = KEYS.filter((k) => ev[k]).sort((a, b) => ev[a]!.t - ev[b]!.t);
-      kk.forEach((k, i) => {
-        const e = ev[k]!;
-        const nxt = kk[i + 1] ? ev[kk[i + 1]]! : null;
-        if (e.shade == null) return;
-        // Share the curve's x-mapping so the strip lines up when a preheat
-        // point pushes the domain negative.
-        shadeSegs.push({
-          left: X(e.t).toFixed(2),
-          w: (X(nxt ? nxt.t : dropT) - X(e.t)).toFixed(2),
-          c: SHADES[e.shade].c,
-        });
-      });
-    }
-    const mid = Math.round((lo + hi) / 2 / 10) * 10;
-    yTicks = [hi, mid, lo].map((w) => ({ topPct: Y(w).toFixed(2), label: String(w) }));
-    const rects: { left: number; w: number; fill: string }[] = [];
-    if (ev.yellowing) rects.push({ left: X(0), w: X(ev.yellowing.t) - X(0), fill: PHASE.drying + "2E" });
-    if (ev.yellowing && ev.fc)
-      rects.push({ left: X(ev.yellowing.t), w: X(ev.fc.t) - X(ev.yellowing.t), fill: PHASE.maillard + "2E" });
-    if (dw) rects.push({ left: X(dw.start), w: X(dw.end) - X(dw.start), fill: PHASE.development + "2E" });
-    phaseRects = rects.map((x) => ({ left: x.left.toFixed(2), w: x.w.toFixed(2), fill: x.fill }));
-
-    // dial staircase, sharing the main curve's X-mapping so the two lines
-    // stay lined up — the same X() this card already built for the watts path.
-    if (dialMax > 1) {
-      const dialPts = pts.filter((p): p is typeof p & { dial: number } => p.dial != null);
-      if (dialPts.length >= 2) {
-        const Yd = (d: number) => (1 - (d - 1) / (dialMax - 1)) * 100;
-        const segs: string[] = [`M${X(dialPts[0].t).toFixed(2)},${Yd(dialPts[0].dial).toFixed(2)}`];
-        for (let i = 1; i < dialPts.length; i++) {
-          const prevD = dialPts[i - 1].dial;
-          segs.push(`L${X(dialPts[i].t).toFixed(2)},${Yd(prevD).toFixed(2)}`);
-          segs.push(`L${X(dialPts[i].t).toFixed(2)},${Yd(dialPts[i].dial).toFixed(2)}`);
-        }
-        // hold the last reading out to where the curve ends
-        segs.push(`L${X(maxT).toFixed(2)},${Yd(dialPts[dialPts.length - 1].dial).toFixed(2)}`);
-        dialPath = segs.join(" ");
-      }
-    }
-  }
-
-  const phases: { key: string; label: string; d: number }[] = [];
-  if (ev.yellowing) phases.push({ key: "drying", label: "Drying", d: ev.yellowing.t });
-  if (ev.yellowing && ev.fc) phases.push({ key: "maillard", label: "Maillard", d: ev.fc.t - ev.yellowing.t });
-  if (dw) phases.push({ key: "development", label: "Development", d: dw.seconds });
-  const pTotal = phases.reduce((x, p) => x + p.d, 0) || 1;
+  // The curve, its milestones, the bean-colour strip, the phase tint and the
+  // dial staircase — one geometry object, shared with the finish-roast
+  // screen's copy of this same chart so the two can't draw off two
+  // different maps of the same roast.
+  const chart = curveChartGeom(r, dialMax, cmpR);
+  const { phases, total: pTotal } = phaseBreakdown(r);
 
   const sumRows: { k: string; v: string }[] = [
     { k: "Batch", v: "#" + (r.batch || 1) },
@@ -446,281 +324,14 @@ export function RoastDetail() {
       {/* curve */}
       <div style={{ ...S.card, marginTop: 12 }}>
         <div style={{ ...S.sectionLabel, marginBottom: 12 }}>{(r.axis || "watts") + " curve"}</div>
-        {hasCurve ? (
-          <>
-            <div style={{ display: "flex", gap: 6 }}>
-              <div style={{ width: 28, position: "relative", flexShrink: 0 }}>
-                {yTicks.map((yt, i) => (
-                  <div
-                    key={i}
-                    style={{
-                      position: "absolute",
-                      right: 0,
-                      top: yt.topPct + "%",
-                      transform: "translateY(-50%)",
-                      fontFamily: MONO,
-                      fontSize: 9,
-                      color: C.faint,
-                    }}
-                  >
-                    {yt.label}
-                  </div>
-                ))}
-              </div>
-              <div
-                style={{
-                  flex: 1,
-                  position: "relative",
-                  height: 188,
-                  border: `1px solid ${C.hair}`,
-                  backgroundColor: C.paperLight,
-                  backgroundImage:
-                    "repeating-linear-gradient(0deg, rgba(183,175,159,0.55) 0px, rgba(183,175,159,0.55) 0.5px, transparent 0.5px, transparent 15px)," +
-                    "repeating-linear-gradient(90deg, rgba(183,175,159,0.55) 0px, rgba(183,175,159,0.55) 0.5px, transparent 0.5px, transparent 15px)",
-                }}
-              >
-                {phaseRects.map((pr, i) => (
-                  <div
-                    key={i}
-                    style={{
-                      position: "absolute",
-                      top: 0,
-                      bottom: 0,
-                      left: pr.left + "%",
-                      width: pr.w + "%",
-                      background: pr.fill,
-                    }}
-                  />
-                ))}
-                {/* the reveal lives on a wrapper so the stroke itself is untouched */}
-                <div className="cjReveal" style={{ position: "absolute", inset: 0 }}>
-                  <svg
-                    viewBox="0 0 100 100"
-                    preserveAspectRatio="none"
-                    style={{ position: "absolute", inset: 0, width: "100%", height: "100%", overflow: "visible" }}
-                  >
-                    {comparePath ? (
-                      <path
-                        d={comparePath}
-                        style={{
-                          fill: "none",
-                          stroke: C.compare,
-                          strokeWidth: 2,
-                          strokeDasharray: "5 4",
-                          strokeLinejoin: "round",
-                          vectorEffect: "non-scaling-stroke",
-                        }}
-                      />
-                    ) : null}
-                    <path
-                      d={curvePath}
-                      style={{
-                        fill: "none",
-                        stroke: "#C0472B",
-                        strokeWidth: 2.5,
-                        strokeLinejoin: "round",
-                        strokeLinecap: "round",
-                        vectorEffect: "non-scaling-stroke",
-                      }}
-                    />
-                  </svg>
-                </div>
-                {curveDots.map((d, i) => {
-                  // each dot lands as the drawing line reaches it
-                  const at = (Number(d.x) / 100) * 1100;
-                  return (
-                    <span key={i}>
-                      <span
-                        style={{
-                          position: "absolute",
-                          left: d.x + "%",
-                          top: d.y + "%",
-                          transform: "translate(-50%,-50%)",
-                        }}
-                      >
-                        <span
-                          className="cjDot"
-                          style={{
-                            display: "block",
-                            width: d.mark ? 6 : 10,
-                            height: d.mark ? 6 : 10,
-                            borderRadius: "50%",
-                            background: d.mark ? "#C0472B" : C.paperLight,
-                            border: d.mark ? "none" : "2px solid #C0472B",
-                            animationDelay: `${at}ms`,
-                          }}
-                        />
-                      </span>
-                      <span
-                        style={{
-                          position: "absolute",
-                          left: d.x + "%",
-                          top: d.y + "%",
-                          transform: `translate(-50%,${d.tagShift})`,
-                        }}
-                      >
-                        <span
-                          className="cjIn"
-                          style={{
-                            display: "block",
-                            fontFamily: MONO,
-                            fontSize: 8,
-                            fontWeight: 700,
-                            color: C.rust,
-                            animationDelay: `${at + 60}ms`,
-                          }}
-                        >
-                          {d.tag}
-                        </span>
-                      </span>
-                    </span>
-                  );
-                })}
-              </div>
-            </div>
-            <div style={{ position: "relative", height: 14, marginLeft: 34, marginTop: 4 }}>
-              {curveDots.map((d, i) =>
-                d.tl ? (
-                  <div
-                    key={i}
-                    style={{
-                      position: "absolute",
-                      left: d.x + "%",
-                      transform: "translateX(-50%)",
-                      fontFamily: MONO,
-                      fontSize: 9,
-                      color: C.faint,
-                    }}
-                  >
-                    {d.tl}
-                  </div>
-                ) : null,
-              )}
-            </div>
-            {dialPath ? (
-              <div style={{ marginLeft: 34, marginTop: 8 }}>
-                <div
-                  style={{
-                    position: "relative",
-                    height: 28,
-                    border: `1px solid ${C.hair}`,
-                    borderRadius: 4,
-                    backgroundColor: C.paperLight,
-                  }}
-                >
-                  <svg
-                    viewBox="0 0 100 100"
-                    preserveAspectRatio="none"
-                    style={{ position: "absolute", inset: 0, width: "100%", height: "100%", overflow: "visible" }}
-                  >
-                    <path
-                      d={dialPath}
-                      style={{
-                        fill: "none",
-                        stroke: C.olive,
-                        strokeWidth: 2.5,
-                        strokeLinejoin: "round",
-                        vectorEffect: "non-scaling-stroke",
-                      }}
-                    />
-                  </svg>
-                  <span style={{ position: "absolute", left: 4, top: 2, fontFamily: MONO, fontSize: 8, color: C.faint }}>
-                    {dialMax}
-                  </span>
-                  <span style={{ position: "absolute", left: 4, bottom: 2, fontFamily: MONO, fontSize: 8, color: C.faint }}>
-                    1
-                  </span>
-                </div>
-                <div style={{ ...S.mono9, marginTop: 4 }}>heat dial, the shape of it</div>
-              </div>
-            ) : null}
-            {shadeSegs.length > 0 ? (
-              <div style={{ marginLeft: 34, marginTop: 8 }}>
-                <div style={{ display: "flex", height: 14, borderRadius: 4, overflow: "hidden", border: `1px solid ${C.hair}` }}>
-                  {shadeSegs.map((s, i) => (
-                    <div key={i} style={{ width: s.w + "%", background: s.c }} />
-                  ))}
-                </div>
-                <div style={{ ...S.mono9, marginTop: 4 }}>bean color, as you saw it</div>
-              </div>
-            ) : null}
-            <div style={{ ...S.mono9, marginTop: 6 }}>{(r.axis || "watts") + " · time →"}</div>
-          </>
-        ) : (
-          <div style={{ fontSize: 13, color: C.muted }}>Not enough milestones logged to draw a curve.</div>
-        )}
+        <CurveChart geom={chart} axisLabel={r.axis || "watts"} dialMax={dialMax} />
       </div>
 
       {/* phase breakdown */}
       {phases.length > 0 ? (
         <div style={{ ...S.card, marginTop: 12 }}>
           <div style={{ ...S.sectionLabel, marginBottom: 10 }}>Phase breakdown</div>
-          <div style={{ display: "flex", borderRadius: 8, overflow: "hidden", height: 30 }}>
-            {phases.map((p, i) => (
-              <div
-                key={p.key}
-                className="cjSeg"
-                style={{
-                  animationDelay: `${i * 90}ms`,
-                  width: ((p.d / pTotal) * 100).toFixed(1) + "%",
-                  background: PHASE[p.key],
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  color: "#3A2F1A",
-                  fontSize: 11,
-                  fontWeight: 700,
-                  fontFamily: MONO,
-                }}
-              >
-                {Math.round((p.d / pTotal) * 100) + "%"}
-              </div>
-            ))}
-          </div>
-          <div style={{ marginTop: 10, display: "flex", flexDirection: "column", gap: 2 }}>
-            {phases.map((p) => (
-              <div
-                key={p.key}
-                style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "3px 0", fontSize: 13 }}
-              >
-                <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <span style={{ width: 9, height: 9, borderRadius: 2, background: PHASE[p.key] }} />
-                  {p.label}
-                </span>
-                <span style={{ fontFamily: MONO }}>{fmt(p.d)}</span>
-              </div>
-            ))}
-          </div>
-          {marks.length ? (
-            <div style={{ marginTop: 10, paddingTop: 10, borderTop: `1px solid ${C.hair}` }}>
-              <div style={{ fontSize: 12, color: C.muted, marginBottom: 7 }}>
-                {marks.length} heat {marks.length === 1 ? "mark" : "marks"} through the roast
-                {dw ? ", " + marks.filter((m) => m.t >= dw.start && m.t <= dw.end).length + " of them in development" : ""}.
-              </div>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                {marks.map((m, i) => (
-                  <span
-                    key={i}
-                    style={{
-                      fontFamily: MONO,
-                      fontSize: 10.5,
-                      padding: "4px 8px",
-                      borderRadius: 999,
-                      border: `1px solid ${C.hair}`,
-                      background: C.field,
-                      color: C.ink,
-                      whiteSpace: "nowrap",
-                    }}
-                  >
-                    <span style={{ color: m.dir ? C.rust : C.muted }}>{dirArrow(m.dir) || "·"}</span> {fmtSigned(m.t)}{" "}
-                    <span style={{ color: C.muted }}>
-                      {[m.dial != null ? "d" + m.dial : null, m.watts + (r.unit || "W")].filter(Boolean).join(" ")}
-                    </span>
-                  </span>
-                ))}
-              </div>
-            </div>
-          ) : null}
+          <PhaseBreakdown phases={phases} total={pTotal} marks={marks} dw={dw} unit={r.unit} />
         </div>
       ) : null}
 
