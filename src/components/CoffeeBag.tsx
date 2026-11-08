@@ -19,7 +19,8 @@ export function CoffeeBag({
   onTap,
 }: {
   art: BagArt;
-  height?: number;
+  /** Pixels, or any CSS length — `"100%"` fills a flex parent. */
+  height?: number | string;
   /**
    * How far back the camera sits. The default frames the bag for a panel
    * that's wider than it is tall; a narrow column needs more, or the bag is

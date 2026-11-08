@@ -23,13 +23,29 @@ import type { Mini } from "../lib/insights";
  * number. Those taps stop propagating, since the card they sit on opens
  * Analytics — reading a value off the chart shouldn't navigate away from it.
  */
-export function MiniViz({ mini, live, h = 50 }: { mini: Mini; live: boolean; h?: number }) {
+export function MiniViz({
+  mini,
+  live,
+  h = 50,
+  detail,
+}: {
+  mini: Mini;
+  live: boolean;
+  h?: number;
+  /**
+   * Force the detailed treatment on or off. Height is only a proxy for "is
+   * there room", and it's a poor one for the labelled roast strip, whose
+   * extras are one row of tiny tags rather than the in-chart counts and
+   * legends the taller variants carry.
+   */
+  detail?: boolean;
+}) {
   const [picked, setPicked] = useState<string | null>(null);
   // Every root claims the full width explicitly. Several of these size their
   // contents in percentages, and as a flex item with auto width that resolves
   // against nothing and collapses the whole chart to a sliver.
   const fill = { width: "100%", minWidth: 0, position: "relative" } as const;
-  const detailed = h >= 80;
+  const detailed = detail ?? h >= 80;
 
   /** Select a part without opening the card underneath. */
   const pick = (e: { stopPropagation: () => void }, text: string) => {
@@ -309,7 +325,52 @@ export function MiniViz({ mini, live, h = 50 }: { mini: Mini; live: boolean; h?:
             vectorEffect="non-scaling-stroke"
           />
         </svg>
-        {detailed && mini.fcX ? (
+
+        {/* Milestones, placed as HTML rather than drawn into the chart. The
+            svg above is stretched to fit (preserveAspectRatio="none"), which
+            would squash a circle into an ellipse and a label along with it;
+            percentage positions land on exactly the same spot without
+            inheriting the distortion. */}
+        {(mini.marks || []).map((m, i) => (
+          <span key={m.k + i}>
+            <span
+              style={{
+                position: "absolute",
+                left: `${m.x}%`,
+                top: `${m.y}%`,
+                width: 5,
+                height: 5,
+                marginLeft: -2.5,
+                marginTop: -2.5,
+                borderRadius: "50%",
+                background: m.k === "FC" ? C.rust : C.card,
+                border: `1.5px solid ${m.k === "FC" ? C.card : C.rust}`,
+                boxSizing: "border-box",
+              }}
+            />
+            {detailed && m.tag ? (
+              <span
+                style={{
+                  position: "absolute",
+                  left: `${m.x}%`,
+                  top: 1,
+                  marginLeft: 2,
+                  fontFamily: MONO,
+                  fontSize: 7.5,
+                  fontWeight: 700,
+                  color: m.k === "FC" ? C.ink : C.muted,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {m.k}
+              </span>
+            ) : null}
+          </span>
+        ))}
+
+        {/* A spark of many roasts has no milestones of its own, so it still
+            gets the one dashed line it always had. */}
+        {detailed && mini.fcX && !(mini.marks || []).length ? (
           <span
             style={{
               position: "absolute",
@@ -322,6 +383,14 @@ export function MiniViz({ mini, live, h = 50 }: { mini: Mini; live: boolean; h?:
             }}
           >
             FC
+          </span>
+        ) : null}
+
+        {/* What the vertical axis runs to, so the line is a measurement and
+            not just a shape. */}
+        {detailed && mini.peak ? (
+          <span style={{ position: "absolute", left: 2, bottom: 1, fontFamily: MONO, fontSize: 7.5, color: C.faint }}>
+            {mini.peak}
           </span>
         ) : null}
       </div>

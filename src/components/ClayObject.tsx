@@ -39,7 +39,13 @@ export function ClayObject({
   animate?: (root: THREE.Group, tMs: number) => void;
   reach?: number;
   lift?: number;
-  height?: number;
+  /**
+   * A pixel height, or any CSS length — `"100%"` lets the object fill a flex
+   * parent and take whatever room is left over, which is how it ends up the
+   * biggest thing on a card without that card having to hand-compute what
+   * everything else on it adds up to. The canvas resizes either way.
+   */
+  height?: number | string;
   /** Resting rotation, radians. The default is a three-quarter view. */
   spin?: number;
   tilt?: number;

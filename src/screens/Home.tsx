@@ -18,9 +18,11 @@ const WEEK = 7 * 24 * 3600 * 1000;
 // Trading-card proportions — 2.5 × 3.5 inches is 1:1.4, and the deck only
 // reads as something you're holding if it keeps that shape. Fixed in px so
 // the snap maths has something concrete to round against.
-const CARD_W = 244;
-const CARD_H = 342;
+const CARD_W = 268;
+const CARD_H = 375;
 const ART_H = 100;
+/** The chart on the roast card, which gives most of its height to the bag. */
+const ROAST_ART_H = 62;
 const CARD_GAP = 14;
 const CARD_STEP = CARD_W + CARD_GAP;
 
@@ -485,66 +487,68 @@ export function Home() {
                     padding: "11px 12px 12px",
                   }}
                 >
-                  <div style={{ display: "flex", alignItems: "flex-start", gap: 6 }}>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div
-                        style={{
-                          fontSize: 9.5,
-                          textTransform: "uppercase",
-                          letterSpacing: "0.12em",
-                          color: C.muted,
-                          fontWeight: 700,
-                          whiteSpace: "nowrap",
-                          overflow: "hidden",
-                          textOverflow: "ellipsis",
-                        }}
-                      >
-                        {c.label}
-                      </div>
-                      <div
-                        style={{
-                          fontSize: c.mono ? 30 : 17,
-                          fontWeight: 700,
-                          letterSpacing: "-0.02em",
-                          fontFamily: c.mono ? MONO : GROT,
-                          lineHeight: 1.1,
-                          marginTop: 3,
-                          overflow: "hidden",
-                          textOverflow: "ellipsis",
-                          whiteSpace: "nowrap",
-                        }}
-                      >
-                        {c.value}
-                      </div>
-                    </div>
-
-                    {/* The card about one roast gets your bag standing next to
-                        it, that batch on the sticker. A drag turns it instead
-                        of flicking the deck along, and the strip can't steal
-                        the gesture — which is the point of it being here. */}
-                    {bag ? (
-                      <div
-                        onClick={(e) => e.stopPropagation()}
-                        style={{ flex: "0 0 auto", width: 80, marginTop: -6, marginRight: -4 }}
-                      >
-                        <CoffeeBag
-                          art={bag}
-                          height={104}
-                          reach={1.72}
-                          face="back"
-                          label="Your coffee bag with this batch on the label — drag to turn it over"
-                          onTap={() => set({ detailId: c.roastId!, compareId: null, screen: "detail" })}
-                        />
-                      </div>
-                    ) : null}
-                  </div>
-
-                  {/* art window */}
                   <div
                     style={{
-                      marginTop: 10,
-                      flex: 1,
+                      fontSize: 9.5,
+                      textTransform: "uppercase",
+                      letterSpacing: "0.12em",
+                      color: C.muted,
+                      fontWeight: 700,
+                      whiteSpace: "nowrap",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                    }}
+                  >
+                    {c.label}
+                  </div>
+                  <div
+                    style={{
+                      fontSize: c.mono ? 30 : 17,
+                      fontWeight: 700,
+                      letterSpacing: "-0.02em",
+                      fontFamily: c.mono ? MONO : GROT,
+                      lineHeight: 1.1,
+                      marginTop: 3,
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {c.value}
+                  </div>
+
+                  {/* On the card about one roast, the bag is the picture — it
+                      takes the room the chart takes everywhere else, standing
+                      on the card face rather than boxed in a window, with
+                      that batch on its sticker.
+
+                      A drag turns it instead of flicking the deck along: the
+                      strip can't steal the gesture, which is the point of it
+                      being here rather than being a picture of a bag. */}
+                  {bag ? (
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      style={{ flex: 1, minHeight: 80, marginTop: 4 }}
+                    >
+                      <CoffeeBag
+                        art={bag}
+                        height="100%"
+                        reach={1.2}
+                        face="back"
+                        label="Your coffee bag with this batch on the label — drag to turn it over"
+                        onTap={() => set({ detailId: c.roastId!, compareId: null, screen: "detail" })}
+                      />
+                    </div>
+                  ) : null}
+
+                  {/* art window — the main picture on most cards, a strip
+                      under the bag on the one that has one */}
+                  <div
+                    style={{
+                      marginTop: bag ? 8 : 10,
+                      flex: bag ? "0 0 auto" : 1,
                       minHeight: 0,
+                      flexShrink: 0,
                       display: "flex",
                       alignItems: "center",
                       background: C.field,
@@ -554,7 +558,13 @@ export function Home() {
                     }}
                   >
                     {/* remounting on the active card replays its entrance motion */}
-                    <MiniViz key={c.id + (active ? "-live" : "")} mini={c.mini} live={active} h={ART_H} />
+                    <MiniViz
+                      key={c.id + (active ? "-live" : "")}
+                      mini={c.mini}
+                      live={active}
+                      h={bag ? ROAST_ART_H : ART_H}
+                      detail={bag ? true : undefined}
+                    />
                   </div>
 
                   {/* the stat line */}
@@ -566,6 +576,7 @@ export function Home() {
                         marginTop: 9,
                         paddingTop: 8,
                         borderTop: `1px solid ${C.hair}`,
+                        flexShrink: 0,
                       }}
                     >
                       {c.stats.map((s) => (
@@ -609,8 +620,14 @@ export function Home() {
                       color: C.muted,
                       marginTop: 9,
                       lineHeight: 1.35,
+                      // Never squeezed: the bag above takes the slack, and a
+                      // clamped line losing its descenders reads as a bug.
+                      flexShrink: 0,
                       display: "-webkit-box",
-                      WebkitLineClamp: 3,
+                      // Two on the roast card: the bag above it has taken the
+                      // room a third line would need, and its sentence is a
+                      // bean name and a date rather than a finding.
+                      WebkitLineClamp: bag ? 2 : 3,
                       WebkitBoxOrient: "vertical",
                       overflow: "hidden",
                     }}

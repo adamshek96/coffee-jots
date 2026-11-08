@@ -101,12 +101,33 @@ export function stampify(s: StampSource, i: number, size: number, locked: boolea
   };
 }
 
+/** The two-letter tags the curve's milestones are marked with. */
+export const CURVE_TAGS: Record<string, string> = {
+  preheat: "PH",
+  charge: "CH",
+  yellowing: "YE",
+  browning: "BR",
+  fc: "FC",
+  fcEnds: "FE",
+  sc: "SC",
+  cooling: "CO",
+  drop: "DR",
+};
+
 export interface CurveGeom {
   path: string;
   dots: { x: string; y: string }[];
   shadeSegs: { left: string; w: string; c: string }[];
+  /**
+   * The milestones, sitting on the curve where they happened. `tag` is false
+   * where the one before it is too close to label without the two colliding —
+   * the dot still goes down, just without its name.
+   */
+  marks: { k: string; x: string; y: string; tag: boolean }[];
   /** Where first crack falls along the path, 0-100, or null if unmarked. */
   fcX: string | null;
+  /** What the vertical axis tops out at — the label for a chart that has one. */
+  hiW: number;
   dropT: number;
 }
 
@@ -150,11 +171,38 @@ export function curveFor(r: Roast): CurveGeom | null {
       });
     });
   }
+  // The milestones sit on the line, so they need the watts the roast was
+  // actually running at that moment — read off the same polyline the curve
+  // draws, rather than pinned to the top of the chart.
+  const wattsAt = (t: number): number => {
+    if (t <= pts[0].t) return pts[0].watts;
+    for (let i = 1; i < pts.length; i++) {
+      if (pts[i].t >= t) {
+        const a = pts[i - 1];
+        const b = pts[i];
+        const f = b.t === a.t ? 0 : (t - a.t) / (b.t - a.t);
+        return a.watts + (b.watts - a.watts) * f;
+      }
+    }
+    return pts[pts.length - 1].watts;
+  };
+  let labelled = -99;
+  const marks = KEYS.filter((k) => ev[k])
+    .sort((a, b) => ev[a]!.t - ev[b]!.t)
+    .map((k) => {
+      const x = X(ev[k]!.t);
+      const tag = x - labelled >= 11;
+      if (tag) labelled = x;
+      return { k: CURVE_TAGS[k] || k.slice(0, 2).toUpperCase(), x: x.toFixed(2), y: Y(wattsAt(ev[k]!.t)).toFixed(2), tag };
+    });
+
   return {
     path: pts.map((p, i) => (i ? "L" : "M") + X(p.t).toFixed(2) + "," + Y(p.watts).toFixed(2)).join(" "),
     dots: pts.map((p) => ({ x: X(p.t).toFixed(2), y: Y(p.watts).toFixed(2) })),
     shadeSegs,
+    marks,
     fcX: ev.fc ? X(ev.fc.t).toFixed(2) : null,
+    hiW: hi,
     dropT,
   };
 }

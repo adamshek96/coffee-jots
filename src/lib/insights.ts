@@ -13,12 +13,20 @@ export type Mini =
   | { kind: "segs"; segs: { label: string; v: number; n: number; c: string; light?: boolean }[] }
   | { kind: "dots"; dots: number[]; lo: number; hi: number; unit: string }
   /**
-   * `shades` is only for a spark of one real roast — the colour it actually
-   * went through, the same bands the detail chart draws behind its curve. The
-   * typical-roast spark is an average of many and has no single progression
-   * to show, so it leaves them off.
+   * Everything past `fcX` is only for a spark of one real roast: the colour
+   * it went through, the milestones where they fell, and what its watts axis
+   * tops out at. The typical-roast spark is an average of many, with no
+   * single progression and no one set of milestones to show, so it leaves
+   * them off and stays the plain line it was.
    */
-  | { kind: "spark"; path: string; fcX: string | null; shades?: { left: string; w: string; c: string }[] }
+  | {
+      kind: "spark";
+      path: string;
+      fcX: string | null;
+      shades?: { left: string; w: string; c: string }[];
+      marks?: { k: string; x: string; y: string; tag: boolean }[];
+      peak?: string;
+    }
   | { kind: "radar"; flavors: Record<string, number> };
 
 export interface Insight {
@@ -66,7 +74,60 @@ export function buildInsights(roasts: Roast[], beans: Bean[]): Insight[] {
   if (!total) return out;
   const chron = [...roasts].sort((a, b) => a.createdAt - b.createdAt);
 
-  // ---- roasts per month (the anchor card — always dealt first)
+  // ---- the one you just did (the anchor card — always dealt first, because
+  // it's the thing you opened the app to look at)
+  const last = chron[chron.length - 1];
+  const lastCurve = curveFor(last);
+  if (lastCurve) {
+    const loss = lossPct(last);
+    const dev = devPct(last);
+    // Calendar days, not elapsed hours divided out: a roast at eleven last
+    // night is "yesterday" at nine this morning, however few hours ago it was.
+    const midnight = (t: number) => {
+      const d = new Date(t);
+      return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    };
+    const when = Math.round((midnight(Date.now()) - midnight(last.createdAt)) / MS_DAY);
+    const ago = when <= 0 ? "today" : when === 1 ? "yesterday" : `${when} days ago`;
+    const lastStats: { k: string; v: string }[] = [
+      { k: "Batch", v: String(last.batch || total) },
+      { k: "First crack", v: last.events?.fc ? fmt(last.events.fc.t) : "—" },
+    ];
+    // Whichever of these the roast actually recorded — a dash in a three-stat
+    // line on the one card that's about a single roast reads as a gap in the
+    // app rather than a gap in the notes.
+    if (loss != null) lastStats.push({ k: "Weight loss", v: loss.toFixed(1) + "%" });
+    else if (dev != null) lastStats.push({ k: "Development", v: Math.round(dev) + "%" });
+    else if (last.roastLevel) lastStats.push({ k: "Level", v: last.roastLevel });
+    out.push({
+      id: "last",
+      // The time leads, the way it does on the typical-roast card, so the two
+      // can be read against each other. The batch is in the stat line, and on
+      // the bag's own sticker.
+      label: "Last roast",
+      value: last.durationSec ? fmt(last.durationSec) : "—",
+      mono: true,
+      // The stats below carry the numbers, so this names the coffee and puts
+      // it in time — the two things they don't say.
+      note: `${last.beanName}${last.roastLevel && loss != null ? ` · ${last.roastLevel}` : ""}, roasted ${ago}.`,
+      stats: lastStats,
+      mini: {
+        kind: "spark",
+        path: lastCurve.path,
+        fcX: lastCurve.fcX,
+        shades: lastCurve.shadeSegs,
+        marks: lastCurve.marks,
+        // The vertical axis only. There's no horizontal one to label: the
+        // card's headline is already the roast's length, and a second copy
+        // of it sat right on top of the drop marker.
+        peak: lastCurve.hiW + "W",
+      },
+      pinned: true,
+      roastId: last.id,
+    });
+  }
+
+  // ---- roasts per month
   const mo: { y: number; m: number; label: string; full: string; n: number; g: number }[] = [];
   const now = new Date();
   for (let i = 5; i >= 0; i--) {
@@ -107,48 +168,6 @@ export function buildInsights(roasts: Roast[], beans: Bean[]): Insight[] {
     mini: { kind: "bars", bars: mo.map((m) => ({ label: m.label, n: m.n })), c: "olive", unit: "roasts" },
     pinned: true,
   });
-
-  // ---- the one you just did (pinned second — it's the card you come back for)
-  const last = chron[chron.length - 1];
-  const lastCurve = curveFor(last);
-  if (lastCurve) {
-    const loss = lossPct(last);
-    const dev = devPct(last);
-    // Calendar days, not elapsed hours divided out: a roast at eleven last
-    // night is "yesterday" at nine this morning, however few hours ago it was.
-    const midnight = (t: number) => {
-      const d = new Date(t);
-      return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-    };
-    const when = Math.round((midnight(Date.now()) - midnight(last.createdAt)) / MS_DAY);
-    const ago = when <= 0 ? "today" : when === 1 ? "yesterday" : `${when} days ago`;
-    const lastStats: { k: string; v: string }[] = [
-      { k: "Batch", v: String(last.batch || total) },
-      { k: "First crack", v: last.events?.fc ? fmt(last.events.fc.t) : "—" },
-    ];
-    // Whichever of these the roast actually recorded — a dash in a three-stat
-    // line on the one card that's about a single roast reads as a gap in the
-    // app rather than a gap in the notes.
-    if (loss != null) lastStats.push({ k: "Weight loss", v: loss.toFixed(1) + "%" });
-    else if (dev != null) lastStats.push({ k: "Development", v: Math.round(dev) + "%" });
-    else if (last.roastLevel) lastStats.push({ k: "Level", v: last.roastLevel });
-    out.push({
-      id: "last",
-      // The time leads, the way it does on the typical-roast card, so the two
-      // can be read against each other. The batch is in the stat line, and on
-      // the bag's own sticker beside it.
-      label: "Last roast",
-      value: last.durationSec ? fmt(last.durationSec) : "—",
-      mono: true,
-      // The stats below carry the numbers, so this names the coffee and puts
-      // it in time — the two things they don't say.
-      note: `${last.beanName}${last.roastLevel && loss != null ? ` · ${last.roastLevel}` : ""}, roasted ${ago}.`,
-      stats: lastStats,
-      mini: { kind: "spark", path: lastCurve.path, fcX: lastCurve.fcX, shades: lastCurve.shadeSegs },
-      pinned: true,
-      roastId: last.id,
-    });
-  }
 
   // ---- the shape your roasts share
   const bands = curveBands(roasts, false);
