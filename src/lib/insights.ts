@@ -337,8 +337,12 @@ export function buildInsights(roasts: Roast[], beans: Bean[]): Insight[] {
     out.push({
       id: "palate",
       label: "Your palate",
-      value: top[1].toFixed(1),
-      mono: true,
+      // The family, not its score. "3.7" on its own says nothing — 3.7 of
+      // what, out of what? — and the number it was quietly reporting is the
+      // first thing in the stat line underneath anyway. Naming the leader
+      // and quantifying it below is how the roast-level card already reads.
+      value: top[0],
+      mono: false,
       // The stat line gives the three loudest, so this names the quiet end.
       note: (() => {
         const absent = FAMILIES.filter((f) => !agg[f.name]).map((f) => f.name);

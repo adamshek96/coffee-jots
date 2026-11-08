@@ -31,6 +31,12 @@ export function MiniViz({
 }: {
   mini: Mini;
   live: boolean;
+  /**
+   * Roughly how tall this will be drawn. It no longer *sets* the height —
+   * every chart fills whatever window it's given, which is what stops a
+   * radar rendering at 90px in the middle of a 170px box — it only decides
+   * how much detail is worth drawing at that size.
+   */
   h?: number;
   /**
    * Force the detailed treatment on or off. Height is only a proxy for "is
@@ -77,7 +83,7 @@ export function MiniViz({
     const max = Math.max(1, ...mini.bars.map((b) => b.n));
     const barColor = mini.c === "rust" ? C.rust : mini.c === "clay" ? C.clayBrew : C.olive;
     return (
-      <div style={{ ...fill, display: "flex", alignItems: "flex-end", gap: 3, height: h }}>
+      <div style={{ ...fill, display: "flex", alignItems: "flex-end", gap: 3, height: "100%" }}>
         {readout}
         {/* the floor the bars stand on */}
         <div style={{ position: "absolute", left: 0, right: 0, bottom: 11, height: 1, background: C.hair, opacity: 0.7 }} />
@@ -137,13 +143,16 @@ export function MiniViz({
   }
 
   if (mini.kind === "segs") {
-    const ribbonH = detailed ? 30 : Math.max(16, Math.round(h * 0.3));
+    // The ribbon grows into the window it's given rather than sitting at a
+    // fixed 30px in the middle of it, but only so far: past this it stops
+    // reading as a proportion bar and starts reading as a block of colour.
+    const ribbonH = detailed ? Math.min(118, Math.max(30, h - 42)) : Math.max(16, Math.round(h * 0.3));
     // Only the bands with room for it carry their number inside.
     const legend = mini.segs.filter((s) => s.n > 0).slice(0, 4);
     return (
-      <div style={{ ...fill, height: h, display: "flex", flexDirection: "column", justifyContent: "center", gap: 9 }}>
+      <div style={{ ...fill, height: "100%", display: "flex", flexDirection: "column", justifyContent: "center", gap: 9 }}>
         {readout}
-        <div style={{ display: "flex", height: ribbonH, borderRadius: 7, overflow: "hidden" }}>
+        <div style={{ display: "flex", height: ribbonH, flexShrink: 0, borderRadius: 7, overflow: "hidden" }}>
           {mini.segs.map((s, i) => (
             <button
               key={s.label + i}
@@ -194,7 +203,7 @@ export function MiniViz({
     const x = (i: number) => (mini.dots.length > 1 ? (i / (mini.dots.length - 1)) * 100 : 50);
     const y = (v: number) => 86 - ((v - mini.lo) / span) * 72;
     return (
-      <div style={{ ...fill, height: h }}>
+      <div style={{ ...fill, height: "100%" }}>
         {readout}
         {/* the run the dots trace, drawn behind them */}
         <svg
@@ -265,8 +274,8 @@ export function MiniViz({
 
   if (mini.kind === "spark") {
     return (
-      <div style={{ ...fill, height: h }}>
-        <svg viewBox="0 0 100 100" preserveAspectRatio="none" style={{ display: "block", width: "100%", height: h }}>
+      <div style={{ ...fill, height: "100%" }}>
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" style={{ display: "block", width: "100%", height: "100%" }}>
           {/* The colour the beans actually went through, behind everything
               else — the same bands the full detail chart lays down, so a
               glance here and the real thing read as one drawing. */}
@@ -399,12 +408,14 @@ export function MiniViz({
 
   const w = wheelGeom(mini.flavors);
   return (
-    <div style={{ ...fill, height: h, display: "flex", justifyContent: "center" }}>
+    <div style={{ ...fill, height: "100%", display: "flex", justifyContent: "center" }}>
       {readout}
       <svg
         className={live ? "cjScaleIn" : undefined}
         viewBox="0 0 200 200"
-        style={{ display: "block", height: h, width: h }}
+        // Square, but sized off the window rather than a fixed number, so
+        // the web is as big as the card can afford.
+        style={{ display: "block", height: "100%", width: "auto", aspectRatio: "1 / 1" }}
       >
         {/* the full web, not just an outline — every ring and every spoke */}
         {w.rings.map((r, i) => (

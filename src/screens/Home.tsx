@@ -20,7 +20,10 @@ const WEEK = 7 * 24 * 3600 * 1000;
 // the snap maths has something concrete to round against.
 const CARD_W = 268;
 const CARD_H = 375;
-const ART_H = 100;
+// Roughly how tall the chart in a card's art window comes out. Only a hint
+// to MiniViz about how much detail is worth drawing — the window itself is
+// what sets the size, so these don't need to be exact.
+const ART_H = 150;
 /** The chart on the roast card, which gives most of its height to the bag. */
 const ROAST_ART_H = 62;
 const CARD_GAP = 14;
@@ -546,11 +549,20 @@ export function Home() {
                   <div
                     style={{
                       marginTop: bag ? 8 : 10,
-                      flex: bag ? "0 0 auto" : 1,
+                      // The chart inside measures itself against this window,
+                      // so the window has to have a height of its own to
+                      // measure. On most cards flex:1 supplies one; on the
+                      // roast card, where the bag takes the slack instead,
+                      // it has to be stated — leave it to the content and
+                      // the two size off each other into nothing.
+                      flex: bag ? `0 0 ${ROAST_ART_H + 22}px` : 1,
                       minHeight: 0,
                       flexShrink: 0,
                       display: "flex",
-                      alignItems: "center",
+                      // Stretch, not centre: the chart inside sizes itself to
+                      // this window, so centring it would hand it a height of
+                      // nothing to measure against.
+                      alignItems: "stretch",
                       background: C.field,
                       border: `1px solid ${C.hair}`,
                       borderRadius: 8,
