@@ -82,8 +82,12 @@ export interface AppState {
   setupOrigin: string;
   setupProcess: string;
   setupDesc: string;
+  /** Flavour set while creating the profile, folded onto the new bean. */
+  setupFlavors: Record<string, number>;
   setupGreen: string;
   setupBatch: number | null;
+  /** Optional name for this one batch — see Roast.label. */
+  setupLabel: string;
   // finish-roast form
   postWeight: string;
   postLevel: string;
@@ -142,8 +146,10 @@ const initialState: AppState = {
   setupOrigin: "",
   setupProcess: "",
   setupDesc: "",
+  setupFlavors: {},
   setupGreen: "",
   setupBatch: null,
+  setupLabel: "",
   postWeight: "",
   postLevel: "",
   postEven: 0,
@@ -456,6 +462,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         origin: s.setupOrigin.trim(),
         process: s.setupProcess,
         desc: s.setupDesc.trim(),
+        ...(Object.keys(s.setupFlavors).length ? { flavors: { ...s.setupFlavors } } : {}),
       };
       beans = [bean, ...s.beans];
       void saveBean(bean).then(touch);
@@ -486,6 +493,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       beanDesc: bean.desc || "",
       greenWeight: g,
       batch: s.setupBatch != null ? s.setupBatch : nextBatch(),
+      label: s.setupLabel.trim() || undefined,
       ghost,
       device: D,
       deviceName: D.name,
@@ -524,6 +532,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       process: a.process,
       beanDesc: a.beanDesc,
       batch: a.batch,
+      label: a.label,
       greenWeight: a.greenWeight,
       deviceName: a.deviceName,
       unit: a.unit,

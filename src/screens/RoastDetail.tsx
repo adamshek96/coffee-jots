@@ -278,6 +278,21 @@ export function RoastDetail() {
           >
             Batch {r.batch || 1}
           </span>
+          {r.label ? (
+            <span
+              style={{
+                fontFamily: MONO,
+                fontSize: 11,
+                padding: "4px 10px",
+                borderRadius: 999,
+                background: C.rust + "22",
+                color: C.rust,
+                fontWeight: 700,
+              }}
+            >
+              {r.label}
+            </span>
+          ) : null}
           {r.origin || r.process ? (
             <span
               style={{

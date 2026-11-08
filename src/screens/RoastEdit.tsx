@@ -99,6 +99,18 @@ export function RoastEdit() {
         </div>
       </div>
 
+      {/* nickname — set during setup, fixable here like everything else */}
+      <div style={{ ...S.card, marginBottom: 12 }}>
+        <label style={S.fieldLabel}>Nickname (optional)</label>
+        <input
+          value={dr.label || ""}
+          onChange={(e) => patch({ label: e.target.value })}
+          placeholder="e.g. Christmas order"
+          maxLength={40}
+          style={{ ...S.input, marginTop: 6 }}
+        />
+      </div>
+
       {/* weights */}
       <div style={S.card}>
         <label style={S.fieldLabel}>Green weight (g)</label>

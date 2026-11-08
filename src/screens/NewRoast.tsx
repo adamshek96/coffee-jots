@@ -1,13 +1,19 @@
+import { useState } from "react";
 import { ClayObject } from "../components/ClayObject";
+import { EditableWheel } from "../components/FlavorWheel";
 import { buildScale, tuneScale } from "../lib/models/scale";
 import { Chip, S, ScreenHeader } from "../components/ui";
 import { fmt } from "../lib/calc";
 import { C, MONO } from "../lib/constants";
 import { useStore } from "../store";
 
+/** Past this many saved beans the chip list is worth filtering. */
+const SEARCH_AT = 5;
+
 export function NewRoast() {
   const store = useStore();
   const { st, set, beginRoast, nextBatch } = store;
+  const [beanSearch, setBeanSearch] = useState("");
 
   const picked = st.beans.find((b) => b.id === st.setupBeanId);
   const bName = st.setupMode === "pick" ? (picked ? picked.name : "") : st.setupName.trim();
@@ -25,6 +31,13 @@ export function NewRoast() {
 
   const g = parseFloat(st.setupGreen);
   const canBegin = g > 0 && (st.setupMode === "pick" ? !!st.setupBeanId : st.setupName.trim().length > 0);
+
+  // Matches on origin too — "colombia" should find the bean even when the
+  // country isn't in the name you gave it.
+  const q = beanSearch.trim().toLowerCase();
+  const shownBeans = q
+    ? st.beans.filter((b) => (b.name + " " + (b.origin || "") + " " + (b.region || "")).toLowerCase().includes(q))
+    : st.beans;
 
   return (
     <div>
@@ -72,8 +85,40 @@ export function NewRoast() {
         </div>
         {st.setupMode === "pick" ? (
           <>
+            {st.beans.length >= SEARCH_AT ? (
+              <div style={{ position: "relative", marginBottom: 10 }}>
+                <input
+                  value={beanSearch}
+                  onChange={(e) => setBeanSearch(e.target.value)}
+                  placeholder="Search beans…"
+                  style={{ ...S.input, paddingRight: beanSearch ? 36 : undefined }}
+                />
+                {beanSearch ? (
+                  <button
+                    onClick={() => setBeanSearch("")}
+                    className="pressS"
+                    aria-label="Clear bean search"
+                    style={{
+                      position: "absolute",
+                      right: 8,
+                      top: "50%",
+                      transform: "translateY(-50%)",
+                      border: "none",
+                      background: "none",
+                      color: C.muted,
+                      fontSize: 16,
+                      cursor: "pointer",
+                      padding: 4,
+                      lineHeight: 1,
+                    }}
+                  >
+                    ✕
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
             <div style={{ display: "flex", flexWrap: "wrap", gap: 7 }}>
-              {st.beans.map((b) => (
+              {shownBeans.map((b) => (
                 <Chip
                   key={b.id}
                   label={b.name}
@@ -85,6 +130,8 @@ export function NewRoast() {
               ))}
               {st.beans.length === 0 ? (
                 <span style={{ fontSize: 13, color: C.muted }}>No saved beans yet — switch to New profile.</span>
+              ) : shownBeans.length === 0 ? (
+                <span style={{ fontSize: 13, color: C.muted }}>Nothing matches “{beanSearch}”.</span>
               ) : null}
             </div>
             {picked ? (
@@ -162,6 +209,20 @@ export function NewRoast() {
                 roasts only 2 ever had it filled in here, where it's one more
                 field between you and the scale. Set it later, deliberately,
                 if it matters to you. */}
+
+            {/* Flavour, on the other hand, is worth catching while the bag is
+                in your hand — it's a property of the bean, and setting it here
+                saves a second trip through Bean edit to do it. */}
+            <div style={{ marginTop: 14, paddingTop: 12, borderTop: `1px solid ${C.hair}` }}>
+              <label style={S.fieldLabel}>Flavor wheel</label>
+              <div style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>
+                Optional — tap a family to set intensity, 0 to 5. You can change it later.
+              </div>
+              <EditableWheel
+                flavors={st.setupFlavors}
+                onChange={(next) => set({ setupFlavors: next })}
+              />
+            </div>
           </>
         )}
       </div>
@@ -267,6 +328,21 @@ export function NewRoast() {
           >
             reset
           </button>
+        </div>
+
+        {/* what this one's for, if it's for anything — most batches aren't */}
+        <div style={{ marginTop: 14, paddingTop: 12, borderTop: `1px solid ${C.hair}` }}>
+          <label style={S.fieldLabel}>Nickname (optional)</label>
+          <input
+            value={st.setupLabel}
+            onChange={(e) => set({ setupLabel: e.target.value })}
+            placeholder="e.g. Christmas order"
+            maxLength={40}
+            style={{ ...S.input, marginTop: 6 }}
+          />
+          <div style={{ fontSize: 12, color: C.muted, marginTop: 6 }}>
+            Shows next to the batch number in your log. Leave it blank if this one's just B{batchVal}.
+          </div>
         </div>
       </div>
 

@@ -91,8 +91,17 @@ export function Home() {
     if (!q) return true;
     // "14" or "b14" finds batch 14 — the thing you're actually searching for
     // half the time, which plain bean/origin/level text never used to catch.
-    const hay = (r.beanName + " " + (r.origin || "") + " " + (r.roastLevel || "") + " b" + (r.batch || 1))
-      .toLowerCase();
+    const hay = (
+      r.beanName +
+      " " +
+      (r.origin || "") +
+      " " +
+      (r.roastLevel || "") +
+      " " +
+      (r.label || "") +
+      " b" +
+      (r.batch || 1)
+    ).toLowerCase();
     return hay.includes(q);
   });
   const activeFilterCount = (filterBean ? 1 : 0) + (filterRating ? 1 : 0) + (filterLevel ? 1 : 0);
@@ -253,8 +262,10 @@ export function Home() {
             setupOrigin: "",
             setupProcess: "",
             setupDesc: "",
+            setupFlavors: {},
             setupGreen: "",
             setupBatch: null,
+            setupLabel: "",
           })
         }
         className="pressY"
@@ -880,7 +891,28 @@ export function Home() {
                   B{r.batch || 1}
                 </span>
                 <span style={{ minWidth: 0 }}>
-                  <span style={{ display: "block", fontWeight: 600, fontSize: 15 }}>{r.beanName}</span>
+                  <span style={{ display: "block", fontWeight: 600, fontSize: 15 }}>
+                    {r.beanName}
+                    {r.label ? (
+                      <span
+                        style={{
+                          display: "inline-block",
+                          marginLeft: 7,
+                          verticalAlign: "middle",
+                          fontFamily: MONO,
+                          fontSize: 10,
+                          fontWeight: 700,
+                          letterSpacing: "0.03em",
+                          color: C.rust,
+                          background: C.rust + "1F",
+                          borderRadius: 999,
+                          padding: "2px 8px",
+                        }}
+                      >
+                        {r.label}
+                      </span>
+                    ) : null}
+                  </span>
                   <span style={{ display: "block", fontSize: 12, color: C.muted, fontFamily: MONO, marginTop: 2 }}>
                     {new Date(r.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric" }) +
                       (r.durationSec ? " · " + fmt(r.durationSec) : "") +

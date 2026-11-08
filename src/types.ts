@@ -65,6 +65,13 @@ export interface Roast {
   process?: string;
   beanDesc?: string;
   batch?: number;
+  /**
+   * What this batch was for, in your own words — "Christmas order", "gift for
+   * Dad", "dialling in the new lot". Optional and usually empty: the batch
+   * number is the identity, this is only for the handful that have a reason
+   * behind them worth remembering a month later.
+   */
+  label?: string;
   greenWeight: number;
   roastedWeight?: number | null;
   roastLevel?: string;
@@ -166,6 +173,7 @@ export interface ActiveRoast {
   beanDesc?: string;
   greenWeight: number;
   batch: number;
+  label?: string;
   ghost: Ghost | null;
   device: DevSnap;
   deviceName: string;
