@@ -105,6 +105,8 @@ export interface CurveGeom {
   path: string;
   dots: { x: string; y: string }[];
   shadeSegs: { left: string; w: string; c: string }[];
+  /** Where first crack falls along the path, 0-100, or null if unmarked. */
+  fcX: string | null;
   dropT: number;
 }
 
@@ -152,6 +154,7 @@ export function curveFor(r: Roast): CurveGeom | null {
     path: pts.map((p, i) => (i ? "L" : "M") + X(p.t).toFixed(2) + "," + Y(p.watts).toFixed(2)).join(" "),
     dots: pts.map((p) => ({ x: X(p.t).toFixed(2), y: Y(p.watts).toFixed(2) })),
     shadeSegs,
+    fcX: ev.fc ? X(ev.fc.t).toFixed(2) : null,
     dropT,
   };
 }

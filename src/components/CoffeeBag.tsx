@@ -13,12 +13,19 @@ import type { BagArt } from "../lib/models/bag";
 export function CoffeeBag({
   art,
   height = 240,
+  reach = 1.55,
   face = "front",
   label,
   onTap,
 }: {
   art: BagArt;
   height?: number;
+  /**
+   * How far back the camera sits. The default frames the bag for a panel
+   * that's wider than it is tall; a narrow column needs more, or the bag is
+   * wider than the view and gets clipped at the sides.
+   */
+  reach?: number;
   face?: "front" | "back";
   label: string;
   /** A tap that isn't a drag — any part of the bag counts as "the sticker". */
@@ -33,7 +40,7 @@ export function CoffeeBag({
       tune={(root) => paintBag(root, art)}
       v={key}
       height={height}
-      reach={1.55}
+      reach={reach}
       lift={0.02}
       spin={face === "back" ? Math.PI - 0.5 : -0.5}
       tilt={0.1}

@@ -144,7 +144,16 @@ export function ClayObject({
       vel = 0;
       px = e.clientX;
       py = e.clientY;
-      el.setPointerCapture(e.pointerId);
+      // Both capture calls can throw NotFoundError when the pointer isn't
+      // active any more — a cancelled gesture releases the capture itself,
+      // and then the pointerup that follows finds nothing to release. An
+      // exception here would take the tap handling and the loop restart
+      // below down with it, so neither is allowed to depend on it.
+      try {
+        el.setPointerCapture(e.pointerId);
+      } catch {
+        /* capture is an optimisation; dragging works without it */
+      }
     };
 
     const move = (e: PointerEvent) => {
@@ -166,7 +175,11 @@ export function ClayObject({
     const up = (e: PointerEvent) => {
       if (!dragging) return;
       dragging = false;
-      el.releasePointerCapture(e.pointerId);
+      try {
+        el.releasePointerCapture(e.pointerId);
+      } catch {
+        /* see down() — already gone, nothing to do */
+      }
       // A tap, not a drag: ask the scene what's under the finger.
       if (moved < 6 && cb.current) {
         const r = el.getBoundingClientRect();

@@ -1,11 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ClayObject } from "../components/ClayObject";
+import { CoffeeBag } from "../components/CoffeeBag";
 import { JotsMark } from "../components/JotsMark";
 import { MiniViz } from "../components/MiniViz";
 import { Stamp } from "../components/Stamp";
 import { S } from "../components/ui";
 import { fmt, lossPct, originStamps, stampify } from "../lib/calc";
 import { C, GROT, LEVELS, MONO } from "../lib/constants";
+import { bagArtFor } from "../lib/bagArt";
 import { buildInsights, dealInsights } from "../lib/insights";
 import { buildPopper } from "../lib/models/popper";
 import { storageEstimate } from "../db";
@@ -79,6 +81,13 @@ export function Home() {
   // turning up something you haven't been staring at.
   const pool = useMemo(() => buildInsights(roasts, st.beans), [roasts, st.beans]);
   const deck = useMemo(() => dealInsights(pool, total), [pool, total]);
+
+  /** The printed bag for a card that's about one roast, if it is. */
+  const bagFor = (id?: string) => {
+    if (!id) return null;
+    const r = roasts.find((x) => x.id === id);
+    return r ? bagArtFor(st.settings.profile, r) : null;
+  };
 
   const teaserStamps = stamps.length
     // Overlap only slightly — the inked rings collide into mush past about -8.
@@ -427,10 +436,15 @@ export function Home() {
         {deck.map((c, i) => {
           const active = i === activeCard;
           const side = i < activeCard ? 1 : -1;
+          const bag = bagFor(c.roastId);
           return (
             <div
               key={c.id}
-              onClick={() => set({ screen: "analytics" })}
+              onClick={() =>
+                c.roastId
+                  ? set({ detailId: c.roastId, compareId: null, screen: "detail" })
+                  : set({ screen: "analytics" })
+              }
               className="press cjIn"
               style={{
                 animationDelay: `${Math.min(i, 6) * 45}ms`,
@@ -471,34 +485,58 @@ export function Home() {
                     padding: "11px 12px 12px",
                   }}
                 >
-                  <div
-                    style={{
-                      fontSize: 9.5,
-                      textTransform: "uppercase",
-                      letterSpacing: "0.12em",
-                      color: C.muted,
-                      fontWeight: 700,
-                      whiteSpace: "nowrap",
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                    }}
-                  >
-                    {c.label}
-                  </div>
-                  <div
-                    style={{
-                      fontSize: c.mono ? 30 : 17,
-                      fontWeight: 700,
-                      letterSpacing: "-0.02em",
-                      fontFamily: c.mono ? MONO : GROT,
-                      lineHeight: 1.1,
-                      marginTop: 3,
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      whiteSpace: "nowrap",
-                    }}
-                  >
-                    {c.value}
+                  <div style={{ display: "flex", alignItems: "flex-start", gap: 6 }}>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div
+                        style={{
+                          fontSize: 9.5,
+                          textTransform: "uppercase",
+                          letterSpacing: "0.12em",
+                          color: C.muted,
+                          fontWeight: 700,
+                          whiteSpace: "nowrap",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                        }}
+                      >
+                        {c.label}
+                      </div>
+                      <div
+                        style={{
+                          fontSize: c.mono ? 30 : 17,
+                          fontWeight: 700,
+                          letterSpacing: "-0.02em",
+                          fontFamily: c.mono ? MONO : GROT,
+                          lineHeight: 1.1,
+                          marginTop: 3,
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {c.value}
+                      </div>
+                    </div>
+
+                    {/* The card about one roast gets your bag standing next to
+                        it, that batch on the sticker. A drag turns it instead
+                        of flicking the deck along, and the strip can't steal
+                        the gesture — which is the point of it being here. */}
+                    {bag ? (
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        style={{ flex: "0 0 auto", width: 80, marginTop: -6, marginRight: -4 }}
+                      >
+                        <CoffeeBag
+                          art={bag}
+                          height={104}
+                          reach={1.72}
+                          face="back"
+                          label="Your coffee bag with this batch on the label — drag to turn it over"
+                          onTap={() => set({ detailId: c.roastId!, compareId: null, screen: "detail" })}
+                        />
+                      </div>
+                    ) : null}
                   </div>
 
                   {/* art window */}

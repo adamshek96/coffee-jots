@@ -1,5 +1,5 @@
 import type { Bean, Roast } from "../types";
-import { avg, curveBands, devPct, devWindow, fmt, lossPct, originStamps } from "./calc";
+import { avg, curveBands, curveFor, devPct, devWindow, fmt, lossPct, originStamps } from "./calc";
 import { FAMILIES, LEVELS, PHASE } from "./constants";
 
 /**
@@ -12,7 +12,13 @@ export type Mini =
   | { kind: "bars"; bars: { label: string; n: number }[]; c: string; unit: string }
   | { kind: "segs"; segs: { label: string; v: number; n: number; c: string; light?: boolean }[] }
   | { kind: "dots"; dots: number[]; lo: number; hi: number; unit: string }
-  | { kind: "spark"; path: string; fcX: string | null }
+  /**
+   * `shades` is only for a spark of one real roast — the colour it actually
+   * went through, the same bands the detail chart draws behind its curve. The
+   * typical-roast spark is an average of many and has no single progression
+   * to show, so it leaves them off.
+   */
+  | { kind: "spark"; path: string; fcX: string | null; shades?: { left: string; w: string; c: string }[] }
   | { kind: "radar"; flavors: Record<string, number> };
 
 export interface Insight {
@@ -26,6 +32,17 @@ export interface Insight {
   /** The stat line, the way a card carries one. Two or three, no more. */
   stats: { k: string; v: string }[];
   mini: Mini;
+  /**
+   * Kept in the hand every deal rather than shuffled with the rest. Only for
+   * cards you'd go looking for — the count, and the roast you just did.
+   */
+  pinned?: true;
+  /**
+   * The one roast this card is about, if it's about one. The card it draws
+   * gets your bag standing next to it with that batch on the sticker, and
+   * opens the batch rather than the Analytics screen.
+   */
+  roastId?: string;
 }
 
 const MS_DAY = 86400000;
@@ -88,7 +105,50 @@ export function buildInsights(roasts: Roast[], beans: Bean[]): Insight[] {
       { k: "Per month", v: monthsSeen ? (total / monthsSeen).toFixed(1) : "—" },
     ],
     mini: { kind: "bars", bars: mo.map((m) => ({ label: m.label, n: m.n })), c: "olive", unit: "roasts" },
+    pinned: true,
   });
+
+  // ---- the one you just did (pinned second — it's the card you come back for)
+  const last = chron[chron.length - 1];
+  const lastCurve = curveFor(last);
+  if (lastCurve) {
+    const loss = lossPct(last);
+    const dev = devPct(last);
+    // Calendar days, not elapsed hours divided out: a roast at eleven last
+    // night is "yesterday" at nine this morning, however few hours ago it was.
+    const midnight = (t: number) => {
+      const d = new Date(t);
+      return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    };
+    const when = Math.round((midnight(Date.now()) - midnight(last.createdAt)) / MS_DAY);
+    const ago = when <= 0 ? "today" : when === 1 ? "yesterday" : `${when} days ago`;
+    const lastStats: { k: string; v: string }[] = [
+      { k: "Batch", v: String(last.batch || total) },
+      { k: "First crack", v: last.events?.fc ? fmt(last.events.fc.t) : "—" },
+    ];
+    // Whichever of these the roast actually recorded — a dash in a three-stat
+    // line on the one card that's about a single roast reads as a gap in the
+    // app rather than a gap in the notes.
+    if (loss != null) lastStats.push({ k: "Weight loss", v: loss.toFixed(1) + "%" });
+    else if (dev != null) lastStats.push({ k: "Development", v: Math.round(dev) + "%" });
+    else if (last.roastLevel) lastStats.push({ k: "Level", v: last.roastLevel });
+    out.push({
+      id: "last",
+      // The time leads, the way it does on the typical-roast card, so the two
+      // can be read against each other. The batch is in the stat line, and on
+      // the bag's own sticker beside it.
+      label: "Last roast",
+      value: last.durationSec ? fmt(last.durationSec) : "—",
+      mono: true,
+      // The stats below carry the numbers, so this names the coffee and puts
+      // it in time — the two things they don't say.
+      note: `${last.beanName}${last.roastLevel && loss != null ? ` · ${last.roastLevel}` : ""}, roasted ${ago}.`,
+      stats: lastStats,
+      mini: { kind: "spark", path: lastCurve.path, fcX: lastCurve.fcX, shades: lastCurve.shadeSegs },
+      pinned: true,
+      roastId: last.id,
+    });
+  }
 
   // ---- the shape your roasts share
   const bands = curveBands(roasts, false);
@@ -399,16 +459,21 @@ function mulberry(seed: number): () => number {
  * The roast count is the seed, halved — so the hand holds steady while you're
  * roasting and re-deals itself every second roast. That's the whole point:
  * come back after a couple of sessions and the deck has found something else
- * in your data to show you, rather than the same eight tiles forever. The
- * roast count always leads, since that's the one you look for.
+ * in your data to show you, rather than the same eight tiles forever.
+ *
+ * The pinned ones lead and never shuffle out: the count and the roast you
+ * just did are the two you come to the front page looking for, and finding
+ * them somewhere different each time would make the deck feel unreliable
+ * rather than surprising.
  */
 export function dealInsights(all: Insight[], roastCount: number, n = 6): Insight[] {
   if (all.length <= n) return all;
-  const [anchor, ...rest] = all;
+  const lead = all.filter((i) => i.pinned);
+  const rest = all.filter((i) => !i.pinned);
   const rnd = mulberry(Math.floor(roastCount / 2));
   for (let i = rest.length - 1; i > 0; i--) {
     const j = Math.floor(rnd() * (i + 1));
     [rest[i], rest[j]] = [rest[j], rest[i]];
   }
-  return [anchor, ...rest.slice(0, n - 1)];
+  return [...lead, ...rest].slice(0, Math.max(n, lead.length));
 }

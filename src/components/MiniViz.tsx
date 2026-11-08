@@ -251,6 +251,25 @@ export function MiniViz({ mini, live, h = 50 }: { mini: Mini; live: boolean; h?:
     return (
       <div style={{ ...fill, height: h }}>
         <svg viewBox="0 0 100 100" preserveAspectRatio="none" style={{ display: "block", width: "100%", height: h }}>
+          {/* The colour the beans actually went through, behind everything
+              else — the same bands the full detail chart lays down, so a
+              glance here and the real thing read as one drawing. */}
+          {(mini.shades || []).map((s, i) => (
+            <rect
+              key={i}
+              x={s.left}
+              y="0"
+              width={s.w}
+              height="100"
+              fill={s.c}
+              // Light enough that the curve and the first-crack mark still
+              // read over the dark end of the progression — the bands are the
+              // ground here, not the subject.
+              opacity={0.28}
+              className={live ? "cjIn" : undefined}
+              style={live ? { animationDelay: `${i * 70}ms` } : undefined}
+            />
+          ))}
           {/* a couple of guide lines so the curve has something to sit against */}
           {[25, 50, 75].map((gy) => (
             <line
