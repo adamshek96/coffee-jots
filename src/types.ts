@@ -212,6 +212,11 @@ export interface Profile {
   roastery: string;
   avatar: string | null; // data URL, resized on import — stays on device
   since: number | null; // journal start date
+  /** Your bag: two of BAG_COLORS and one of BAG_PATTERNS. */
+  bagColor?: string;
+  /** The tin-tie and the pattern's second tone. */
+  bagColor2?: string;
+  bagPattern?: string;
 }
 
 export interface Settings {

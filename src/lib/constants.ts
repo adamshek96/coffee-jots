@@ -173,5 +173,46 @@ export const RECIPE_KEYS: { key: MilestoneKey; label: string }[] = [
  */
 export const OPTIONAL_MS: MilestoneKey[] = ["preheat", "fcEnds", "sc", "cooling"];
 
+/**
+ * Your bag. Eleven colours, every one lifted from a palette this app already
+ * uses — the flavour families, the roast levels — so a bag can't be designed
+ * into something that clashes with the journal it lives in. No colour
+ * picker: the point is a brand you recognise at a glance, not a hex field.
+ *
+ * Kept deliberately short on brown: a bag of coffee is brown by default, so
+ * the list leans into the hues that actually distinguish one roastery from
+ * another, with just one true kraft tone and one near-black standing in for
+ * the whole brown family rather than six barely-different shades of it.
+ *
+ * The same list serves as the accent picker — the tin-tie and the second
+ * tone in a pattern — so any of the eleven can pair with any other.
+ */
+export const BAG_COLORS: { name: string; c: string }[] = [
+  { name: "Kraft", c: "#C9A574" },
+  { name: "Cream", c: "#F4F1E9" },
+  { name: "Gold", c: "#E7C15C" },
+  { name: "Amber", c: "#DE8A3B" },
+  { name: "Terracotta", c: "#C0472B" },
+  { name: "Rust", c: "#A9613A" },
+  { name: "Sage", c: "#8E9B6B" },
+  { name: "Forest", c: "#4A6B3B" },
+  { name: "Olive", c: "#575618" },
+  { name: "Espresso", c: "#3A2116" },
+  { name: "Ink", c: "#241D16" },
+];
+
+export type BagPattern = "solid" | "stripe" | "band" | "check" | "dot" | "diagonal" | "chevron" | "speckle";
+
+export const BAG_PATTERNS: { key: BagPattern; name: string }[] = [
+  { key: "solid", name: "Solid" },
+  { key: "stripe", name: "Stripe" },
+  { key: "band", name: "Band" },
+  { key: "check", name: "Check" },
+  { key: "dot", name: "Dot" },
+  { key: "diagonal", name: "Diagonal" },
+  { key: "chevron", name: "Chevron" },
+  { key: "speckle", name: "Speckle" },
+];
+
 // origins offered as ghost stamps in the Passport
 export const GHOST_ORIGINS = ["Costa Rica", "Indonesia", "Yemen", "Rwanda", "Honduras", "Peru", "Panama", "Burundi"];

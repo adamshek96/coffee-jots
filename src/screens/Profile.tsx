@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { CoffeeBag } from "../components/CoffeeBag";
 import { Chip, S, ScreenHeader } from "../components/ui";
 import { fileToAvatar } from "../lib/avatar";
-import { C, MONO } from "../lib/constants";
+import { bagArtFor } from "../lib/bagArt";
+import { BAG_COLORS, BAG_PATTERNS, C, MONO } from "../lib/constants";
 import { hapticsAvailable } from "../lib/haptics";
 import { passkeyAvailable } from "../lib/lock";
 import { useStore } from "../store";
@@ -39,6 +41,16 @@ export function Profile() {
   useEffect(() => {
     void passkeyAvailable().then(setCanPasskey);
   }, []);
+
+  // Memoised so the bag only re-prints when the design or the name changes,
+  // not on every keystroke elsewhere on this screen.
+  const bagArt = useMemo(
+    () => bagArtFor(profile),
+    [profile.bagColor, profile.bagColor2, profile.bagPattern, profile.roastery, profile.displayName],
+  );
+  const colorName = BAG_COLORS.find((b) => b.c === (profile.bagColor || "#C9A574"))?.name || "Kraft";
+  const accentName = BAG_COLORS.find((b) => b.c === (profile.bagColor2 || "#3A2116"))?.name || "Espresso";
+  const patternName = BAG_PATTERNS.find((p) => p.key === (profile.bagPattern || "solid"))?.name.toLowerCase() || "solid";
 
   const roastCount = st.roasts.length;
   const since = profile.since || st.roasts[st.roasts.length - 1]?.createdAt || null;
@@ -182,8 +194,87 @@ export function Profile() {
             style={S.input}
           />
           <div style={{ fontSize: 12, color: C.muted, marginTop: 8 }}>
-            Shown on your lock screen and on the roast cards you share.
+            Shown on your lock screen, on the roast cards you share, and printed on your bag.
           </div>
+        </div>
+      </div>
+
+      {/* your bag */}
+      <div style={{ ...S.card, marginTop: 12, animation: "cjSlideUp 400ms cubic-bezier(0.22, 0.61, 0.36, 1)", animationDelay: "60ms" }}>
+        <div style={{ ...S.sectionLabel, marginBottom: 2 }}>Your bag</div>
+        <div style={{ fontSize: 12, color: C.muted, marginBottom: 4, lineHeight: 1.5 }}>
+          The bag your roasts come in. Drag it to turn it over — the back gets printed with the batch
+          whenever you open one.
+        </div>
+        <CoffeeBag
+          art={bagArt}
+          height={250}
+          label={`Your ${colorName.toLowerCase()} coffee bag with a ${accentName.toLowerCase()} tin-tie, ${patternName} pattern`}
+        />
+
+        <div style={{ ...S.fieldLabel, marginTop: 6 }}>Bag colour · {colorName}</div>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 8 }}>
+          {BAG_COLORS.map((b) => {
+            const on = (profile.bagColor || "#C9A574") === b.c;
+            return (
+              <button
+                key={b.c}
+                onClick={() => saveProfile({ bagColor: b.c })}
+                className="pressS"
+                aria-label={b.name}
+                aria-pressed={on}
+                title={b.name}
+                style={{
+                  width: 34,
+                  height: 34,
+                  borderRadius: 10,
+                  background: b.c,
+                  cursor: "pointer",
+                  border: on ? `2px solid ${C.ink}` : `1px solid ${C.hair}`,
+                  boxShadow: on ? `0 0 0 3px ${C.paper}, 0 0 0 4px ${C.ink}` : "none",
+                }}
+              />
+            );
+          })}
+        </div>
+
+        <div style={{ ...S.fieldLabel, marginTop: 16 }}>Tin-tie & pattern colour · {accentName}</div>
+        <div style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>The band at the top, and the second tone in a pattern.</div>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 8 }}>
+          {BAG_COLORS.map((b) => {
+            const on = (profile.bagColor2 || "#3A2116") === b.c;
+            return (
+              <button
+                key={b.c}
+                onClick={() => saveProfile({ bagColor2: b.c })}
+                className="pressS"
+                aria-label={b.name}
+                aria-pressed={on}
+                title={b.name}
+                style={{
+                  width: 34,
+                  height: 34,
+                  borderRadius: 10,
+                  background: b.c,
+                  cursor: "pointer",
+                  border: on ? `2px solid ${C.ink}` : `1px solid ${C.hair}`,
+                  boxShadow: on ? `0 0 0 3px ${C.paper}, 0 0 0 4px ${C.ink}` : "none",
+                }}
+              />
+            );
+          })}
+        </div>
+
+        <div style={{ ...S.fieldLabel, marginTop: 16 }}>Pattern</div>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 7, marginTop: 8 }}>
+          {BAG_PATTERNS.map((p) => (
+            <Chip
+              key={p.key}
+              label={p.name}
+              on={(profile.bagPattern || "solid") === p.key}
+              onClick={() => saveProfile({ bagPattern: p.key })}
+            />
+          ))}
         </div>
       </div>
 

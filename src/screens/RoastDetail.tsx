@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { StaticWheel, WheelChips } from "../components/FlavorWheel";
 import { S, ScreenHeader } from "../components/ui";
 import { ClayObject } from "../components/ClayObject";
+import { CoffeeBag } from "../components/CoffeeBag";
+import { bagArtFor } from "../lib/bagArt";
 import { crackDuration, devPct, devWindow, dirArrow, fmt, fmtSigned, heatMarksOf, lossPct, readings } from "../lib/calc";
 import { buildPopper, tunePopper } from "../lib/models/popper";
 import { C, KEYS, LEVELS, MONO, MS, PHASE, SHADES } from "../lib/constants";
@@ -12,6 +14,11 @@ export function RoastDetail() {
   const r = st.roasts.find((x) => x.id === st.detailId);
   // Declared before the early return below — a hook can't come after one.
   const [autoCmpOff, setAutoCmpOff] = useState(false);
+  const profile = st.settings.profile;
+  const bagArt = useMemo(
+    () => bagArtFor(profile, r || null),
+    [profile.bagColor, profile.bagColor2, profile.bagPattern, profile.roastery, profile.displayName, r],
+  );
   useEffect(() => {
     // roast vanished (e.g. restore) — bounce home
     if (!r) set({ screen: "home", detailId: null });
@@ -258,6 +265,17 @@ export function RoastDetail() {
           </div>
         }
       />
+
+      {/* the bag this batch came in, label side out */}
+      <div style={{ ...S.card, padding: "10px 12px 14px", marginBottom: 12 }}>
+        <CoffeeBag
+          art={bagArt}
+          height={300}
+          face="back"
+          label={`Your coffee bag, back label printed with batch ${r.batch || 1} of ${r.beanName}`}
+        />
+        <div style={{ ...S.mono9, textAlign: "center" }}>drag to turn it over</div>
+      </div>
 
       {/* title card */}
       <div style={{ ...S.card, textAlign: "center" }}>
