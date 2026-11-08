@@ -486,6 +486,79 @@ export interface DriftSummary {
 /** A watts change inside ±5W over a held stretch reads as noise, not drift. */
 const FLAT_BAND = 5;
 
+export interface DriftTrend {
+  /** The stretches actually worth worrying about, oldest batch first. */
+  events: DriftStretch[];
+  /** Batch range of every held stretch — the journal that could have drifted. */
+  minBatch: number;
+  maxBatch: number;
+  rose: number;
+  fell: number;
+  recent: number;
+  older: number;
+  /** Held stretches in each half — the chances drift had to happen at all. */
+  recentHeld: number;
+  olderHeld: number;
+  /** Largest absolute move among the events, for scaling an axis. */
+  peak: number;
+  /**
+   * Whether the drift bunches up anywhere in the journal. Under four events
+   * there's no shape to read, and saying otherwise from three dots would be
+   * inventing a pattern — hence "tooFew" rather than a hedged direction.
+   */
+  shape: "tooFew" | "scattered" | "recent" | "early";
+}
+
+/**
+ * Is the drift going anywhere, or is it just scattered?
+ *
+ * The question behind the question: a machine that's losing its grip should
+ * drift more as the journal goes on, while a flaky mains supply should scatter
+ * at random. Deliberately crude — a two-way split of the batch range and a
+ * 2:1 threshold — because six events can support "they're bunched late" and
+ * cannot support a slope.
+ */
+export function driftTrend(all: DriftStretch[]): DriftTrend | null {
+  const batches = all.map((s) => s.batch);
+  if (!batches.length) return null;
+  const events = all
+    .filter((s) => s.mechanism === "drift" || s.mechanism === "unresolved")
+    .sort((a, b) => a.batch - b.batch);
+  const minBatch = Math.min(...batches);
+  const maxBatch = Math.max(...batches);
+  const mid = (minBatch + maxBatch) / 2;
+  const recent = events.filter((e) => e.batch > mid).length;
+  const older = events.length - recent;
+  // Against how many chances each half actually had. Raw counts would call a
+  // half "calmer" purely for holding the dial less often in it, which says
+  // nothing about the machine.
+  const recentHeld = all.filter((s) => s.batch > mid).length;
+  const olderHeld = all.length - recentHeld;
+  const rRecent = recentHeld ? recent / recentHeld : 0;
+  const rOlder = olderHeld ? older / olderHeld : 0;
+  const shape: DriftTrend["shape"] =
+    events.length < 4 || recentHeld < 3 || olderHeld < 3
+      ? "tooFew"
+      : rRecent >= rOlder * 2
+        ? "recent"
+        : rOlder >= rRecent * 2
+          ? "early"
+          : "scattered";
+  return {
+    events,
+    minBatch,
+    maxBatch,
+    rose: events.filter((e) => e.delta > FLAT_BAND).length,
+    fell: events.filter((e) => e.delta < -FLAT_BAND).length,
+    recent,
+    older,
+    recentHeld,
+    olderHeld,
+    peak: Math.max(10, ...events.map((e) => Math.abs(e.delta))),
+    shape,
+  };
+}
+
 export function driftSummary(stretches: DriftStretch[]): DriftSummary {
   const ds = stretches.map((s) => s.delta).sort((a, b) => a - b);
   const mid = ds.length ? (ds.length % 2 ? ds[(ds.length - 1) / 2] : (ds[ds.length / 2 - 1] + ds[ds.length / 2]) / 2) : 0;

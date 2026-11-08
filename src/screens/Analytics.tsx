@@ -10,6 +10,7 @@ import {
   devWindow,
   driftStretches,
   driftSummary,
+  driftTrend,
   fmt,
   fmtSigned,
   lossPct,
@@ -26,12 +27,17 @@ type DriftMechanism = DriftStretch["mechanism"];
  * reads as expected and quiet; unresolved is explicitly uncertain, not a
  * third kind of verdict. */
 const MECH_C: Record<DriftMechanism, string> = { drift: C.rust, unresolved: C.muted, settling: C.olive, flat: C.hair };
-const MECH_LABEL: Record<DriftMechanism, string> = {
-  drift: "Real drift — nothing touched nearby",
-  unresolved: "Unclear — logged too far apart to tell",
-  settling: "Settling — right after you moved it",
-  flat: "Flat",
-};
+
+/**
+ * Unresolved is drawn hatched rather than as a fourth flat colour. Two greys
+ * sitting next to each other in the same bar — "steady" and "unclear" — read
+ * as the same thing at a glance, and they are close to opposites. Hatching
+ * also just looks like what it means: not solid knowledge.
+ */
+const mechFill = (m: DriftMechanism): string =>
+  m === "unresolved"
+    ? `repeating-linear-gradient(135deg, rgba(107,97,84,0.6) 0 3px, rgba(107,97,84,0.14) 3px 6px)`
+    : MECH_C[m];
 
 /** How a curve is drawn depends on how the cup turned out. */
 const BANDS = [
@@ -92,6 +98,9 @@ export function Analytics() {
   // not a set.
   const [cmpSel, setCmpSel] = useState<string[]>([]);
   const [soundOpen, setSoundOpen] = useState(false);
+  // the per-stretch working behind "does the heat hold" — the answer and the
+  // trend carry the card, so the rows start folded away
+  const [heatOpen, setHeatOpen] = useState(false);
   // Shared by the single bean-filter row and the compare picker — a journal
   // with more than a handful of beans needs a way to find one by typing
   // rather than scanning a shelf of chips.
@@ -255,6 +264,25 @@ export function Analytics() {
   const sumBefore = driftSummary(beforeFc);
   const sumDev = driftSummary(inDev);
   const driftMax = Math.max(10, ...stretches.map((s) => Math.abs(s.delta)));
+  const heldN = stretches.length;
+  const driftN = stretches.filter((s) => s.mechanism === "drift").length;
+  const unclearN = stretches.filter((s) => s.mechanism === "unresolved").length;
+  const settlingN = stretches.filter((s) => s.mechanism === "settling").length;
+  // The headline answer. Thresholds are coarse on purpose — the point is to
+  // land somewhere on "fine / mostly fine / not fine" before any of the
+  // working, not to grade the machine to a decimal.
+  const driftRatio = heldN ? driftN / heldN : 0;
+  const heatVerdict = driftN === 0 ? "It holds." : driftRatio < 0.15 ? "Mostly." : driftRatio < 0.35 ? "Usually." : "Not reliably.";
+  const trend = driftTrend(stretches);
+  const trendLine = !trend
+    ? ""
+    : trend.shape === "recent"
+      ? `${trend.recent} of ${trend.events.length} came in your last ${trend.recentHeld} held stretches — picking up, worth watching.`
+      : trend.shape === "early"
+        ? `${trend.older} of ${trend.events.length} were early on, and it's eased off since.`
+        : trend.shape === "scattered"
+          ? `Scattered evenly across the journal, no clear direction — ${trend.rose} up, ${trend.fell} down.`
+          : `Too few to call a direction yet — ${trend.rose} up, ${trend.fell} down.`;
 
   // how often each tag gets reached for
   const tagCount: Record<string, number> = {};
@@ -1158,116 +1186,227 @@ export function Analytics() {
       {sumDev.n + sumBefore.n >= 3 ? (
         <div style={{ ...S.card, marginTop: 12 }}>
           <div style={{ ...S.sectionLabel, marginBottom: 4 }}>Does the heat hold?</div>
-          <div style={{ fontSize: 12, color: C.muted, marginBottom: 12, lineHeight: 1.5 }}>
-            Every stretch where the dial sat still for 45s or more, split by what actually explains the watts moving.
-            Tap a batch to open it.
+          <div style={{ fontSize: 12, color: C.muted, marginBottom: 4, lineHeight: 1.5 }}>
+            Across every stretch where you left the dial alone for 45s or more.
           </div>
-          {([
-            { label: "Before first crack", list: beforeFc, sum: sumBefore },
-            { label: "During development", list: inDev, sum: sumDev },
-          ] as const).map(({ label, list, sum }) => {
-            if (!sum.n) return null;
-            const byMech: Record<DriftMechanism, typeof list> = { drift: [], unresolved: [], settling: [], flat: [] };
-            list.forEach((s) => byMech[s.mechanism].push(s));
-            const real = byMech.drift.length;
-            const unclear = byMech.unresolved.length;
-            const settling = byMech.settling.length;
-            const flat = byMech.flat.length;
-            return (
-              <div key={label} style={{ marginBottom: 16 }}>
-                <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 3 }}>{label}</div>
-                <div style={{ fontSize: 12, color: C.muted, marginBottom: 9, lineHeight: 1.5 }}>
-                  {real === 0 ? (
-                    <>
-                      <strong style={{ color: C.ink }}>No real drift</strong> in {sum.n} held stretch{sum.n === 1 ? "" : "es"}.
-                      {settling ? ` ${settling} ${settling === 1 ? "was" : "were"} just the dial catching up to itself.` : ""}
-                      {unclear ? ` ${unclear} ${unclear === 1 ? "is" : "are"} unclear.` : ""}
-                    </>
-                  ) : (
-                    <>
-                      <strong style={{ color: C.rust }}>
-                        {real} of {sum.n}
-                      </strong>{" "}
-                      moved with nothing touched nearby{unclear ? ", plus " + unclear + " too far apart to tell" : ""}.
-                    </>
-                  )}
-                </div>
-                {(["drift", "unresolved", "settling"] as const).map((m) =>
-                  byMech[m].length ? (
-                    <div key={m} style={{ marginBottom: 9 }}>
-                      <div
-                        style={{
-                          fontFamily: MONO,
-                          fontSize: 9.5,
-                          letterSpacing: "0.06em",
-                          color: MECH_C[m],
-                          marginBottom: 4,
-                          textTransform: "uppercase",
-                        }}
-                      >
-                        {MECH_LABEL[m]} · {byMech[m].length}
-                      </div>
-                      <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-                        {byMech[m]
-                          .slice()
-                          .sort((a, b) => a.batch - b.batch)
-                          .map((s, i) => {
-                            const w = (Math.abs(s.delta) / driftMax) * 50;
-                            return (
-                              <button
-                                key={i}
-                                onClick={() => set({ detailId: s.roastId, compareId: null, screen: "detail" })}
-                                className="pressS"
-                                style={{
-                                  display: "flex",
-                                  alignItems: "center",
-                                  gap: 6,
-                                  border: "none",
-                                  background: "none",
-                                  padding: 0,
-                                  cursor: "pointer",
-                                  width: "100%",
-                                  fontFamily: "inherit",
-                                  textAlign: "left",
-                                }}
-                              >
-                                <span style={{ width: 28, flexShrink: 0, fontFamily: MONO, fontSize: 9.5, color: C.faint, textAlign: "right" }}>
-                                  B{s.batch}
-                                </span>
-                                <div style={{ flex: 1, position: "relative", height: 10 }}>
-                                  <div style={{ position: "absolute", left: "50%", top: 0, bottom: 0, width: 1, background: C.hair }} />
-                                  <div
-                                    style={{
-                                      position: "absolute",
-                                      top: 1,
-                                      height: 8,
-                                      borderRadius: 2,
-                                      background: MECH_C[m],
-                                      opacity: m === "unresolved" ? 0.4 : 1,
-                                      left: s.delta < 0 ? `calc(50% - ${w}%)` : "50%",
-                                      width: w + "%",
-                                    }}
-                                  />
-                                </div>
-                                <span style={{ width: 38, flexShrink: 0, fontFamily: MONO, fontSize: 9.5, textAlign: "right", color: MECH_C[m] }}>
-                                  {s.delta >= 0 ? "+" : ""}
-                                  {s.delta}W
-                                </span>
-                              </button>
-                            );
-                          })}
-                      </div>
-                    </div>
-                  ) : null,
-                )}
-                {flat ? (
-                  <div style={S.mono9}>
-                    {flat} held exactly steady (±5W) — nothing there to explain.
+          <div style={{ ...S.mono9, marginBottom: 14, lineHeight: 1.5 }}>
+            Settling = still catching up to a change you made · Unclear = marks too far apart to tell
+          </div>
+
+          {/* the answer, before any of the working */}
+          <div style={{ display: "flex", alignItems: "baseline", gap: 10, flexWrap: "wrap" }}>
+            <div style={{ fontSize: 26, fontWeight: 700, letterSpacing: "-0.02em", lineHeight: 1.1 }}>{heatVerdict}</div>
+            <div style={{ fontSize: 12.5, color: C.muted, lineHeight: 1.45, flex: 1, minWidth: 180 }}>
+              {driftN === 0 ? (
+                <>
+                  Nothing moved on its own across {heldN} held stretch{heldN === 1 ? "" : "es"}.
+                </>
+              ) : (
+                <>
+                  <strong style={{ color: C.rust }}>{driftN}</strong> of {heldN} moved with nothing touched nearby
+                  {unclearN ? `, and ${unclearN} ${unclearN === 1 ? "was" : "were"} logged too far apart to tell` : ""}.
+                </>
+              )}
+            </div>
+          </div>
+
+          {/* where that sits against everything that held — one bar per phase */}
+          <div style={{ marginTop: 16 }}>
+            {([
+              { label: "Before first crack", list: beforeFc },
+              { label: "During development", list: inDev },
+            ] as const).map(({ label, list }) => {
+              if (!list.length) return null;
+              const counts: { m: DriftMechanism; n: number; name: string }[] = [
+                { m: "flat", n: list.filter((s) => s.mechanism === "flat").length, name: "steady" },
+                { m: "settling", n: list.filter((s) => s.mechanism === "settling").length, name: "settling" },
+                { m: "unresolved", n: list.filter((s) => s.mechanism === "unresolved").length, name: "unclear" },
+                { m: "drift", n: list.filter((s) => s.mechanism === "drift").length, name: "drifted" },
+              ];
+              return (
+                <div key={label} style={{ marginBottom: 14 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 6 }}>
+                    <span style={{ fontSize: 13, fontWeight: 600 }}>{label}</span>
+                    <span style={{ fontFamily: MONO, fontSize: 10, color: C.faint }}>{list.length} stretches</span>
                   </div>
-                ) : null}
+                  <div style={{ display: "flex", height: 16, borderRadius: 5, overflow: "hidden", background: C.field }}>
+                    {counts.map(({ m, n }) =>
+                      n ? (
+                        <div
+                          key={m}
+                          className="cjSeg"
+                          style={{ width: ((n / list.length) * 100).toFixed(2) + "%", background: mechFill(m) }}
+                        />
+                      ) : null,
+                    )}
+                  </div>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 12px", marginTop: 7 }}>
+                    {counts.map(({ m, n, name }) =>
+                      n ? (
+                        <span key={m} style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 11, color: C.muted }}>
+                          <span style={{ width: 9, height: 9, borderRadius: 2, background: mechFill(m) }} />
+                          {n} {name}
+                        </span>
+                      ) : null,
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* is it going anywhere? the drift, laid out along the journal */}
+          {trend && trend.events.length ? (
+            <div style={{ marginTop: 4, paddingTop: 14, borderTop: `1px solid ${C.hair}` }}>
+              <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 2 }}>Is it getting worse?</div>
+              <div style={{ fontSize: 12, color: C.muted, marginBottom: 12, lineHeight: 1.45 }}>
+                {trendLine} Tap a dot to open that batch.
               </div>
-            );
-          })}
+              <div style={{ display: "flex", gap: 6 }}>
+                <div
+                  style={{
+                    width: 30,
+                    flexShrink: 0,
+                    position: "relative",
+                    height: 104,
+                    fontFamily: MONO,
+                    fontSize: 9,
+                    color: C.faint,
+                  }}
+                >
+                  <span style={{ position: "absolute", top: 0, right: 0 }}>+{trend.peak}</span>
+                  <span style={{ position: "absolute", top: "50%", right: 0, transform: "translateY(-50%)" }}>0</span>
+                  <span style={{ position: "absolute", bottom: 0, right: 0 }}>−{trend.peak}</span>
+                </div>
+                <div style={{ flex: 1 }}>
+                  <div style={{ position: "relative", height: 104, background: C.field, borderRadius: 8 }}>
+                    <div style={{ position: "absolute", left: 0, right: 0, top: "50%", height: 1, background: C.hair }} />
+                    {trend.events.map((e, i) => {
+                      const span = trend.maxBatch - trend.minBatch || 1;
+                      const x = ((e.batch - trend.minBatch) / span) * 100;
+                      const y = 50 - (e.delta / trend.peak) * 42;
+                      const real = e.mechanism === "drift";
+                      return (
+                        <button
+                          key={i}
+                          onClick={() => set({ detailId: e.roastId, compareId: null, screen: "detail" })}
+                          className="pressS cjDot"
+                          title={`B${e.batch} · ${e.delta >= 0 ? "+" : ""}${e.delta}W`}
+                          style={{
+                            position: "absolute",
+                            left: `calc(${x.toFixed(2)}% - 6px)`,
+                            top: `calc(${y.toFixed(2)}% - 6px)`,
+                            width: 12,
+                            height: 12,
+                            borderRadius: "50%",
+                            padding: 0,
+                            cursor: "pointer",
+                            background: real ? C.rust : "transparent",
+                            border: real ? "none" : `2px solid ${C.muted}`,
+                            opacity: real ? 1 : 0.6,
+                            animationDelay: `${i * 60}ms`,
+                          }}
+                        />
+                      );
+                    })}
+                  </div>
+                  <div style={{ display: "flex", justifyContent: "space-between", marginTop: 4, fontFamily: MONO, fontSize: 9, color: C.faint }}>
+                    <span>B{trend.minBatch}</span>
+                    <span>B{trend.maxBatch}</span>
+                  </div>
+                  <div style={{ display: "flex", gap: 14, marginTop: 7 }}>
+                    <span style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 11, color: C.muted }}>
+                      <span style={{ width: 9, height: 9, borderRadius: "50%", background: C.rust }} />
+                      drifted on its own
+                    </span>
+                    <span style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 11, color: C.muted }}>
+                      <span style={{ width: 9, height: 9, borderRadius: "50%", border: `2px solid ${C.muted}`, opacity: 0.6 }} />
+                      unclear
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : null}
+
+          {/* the working, for when you want it */}
+          {driftN + unclearN + settlingN > 0 ? (
+            <div style={{ marginTop: 12, paddingTop: 12, borderTop: `1px solid ${C.hair}` }}>
+              <button
+                onClick={() => setHeatOpen(!heatOpen)}
+                className="pressS"
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 6,
+                  border: "none",
+                  background: "none",
+                  padding: 0,
+                  cursor: "pointer",
+                  fontFamily: MONO,
+                  fontSize: 10,
+                  letterSpacing: "0.08em",
+                  textTransform: "uppercase",
+                  color: C.olive,
+                }}
+              >
+                {heatOpen ? "Hide" : "Show"} every stretch that moved · {driftN + unclearN + settlingN}
+                <span style={{ fontSize: 9 }}>{heatOpen ? "▲" : "▼"}</span>
+              </button>
+              {heatOpen ? (
+                <div style={{ display: "flex", flexDirection: "column", gap: 3, marginTop: 10 }}>
+                  {stretches
+                    .filter((s) => s.mechanism !== "flat")
+                    .slice()
+                    .sort((a, b) => a.batch - b.batch || a.startT - b.startT)
+                    .map((s, i) => {
+                      const w = (Math.abs(s.delta) / driftMax) * 50;
+                      return (
+                        <button
+                          key={i}
+                          onClick={() => set({ detailId: s.roastId, compareId: null, screen: "detail" })}
+                          className="pressS"
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 6,
+                            border: "none",
+                            background: "none",
+                            padding: 0,
+                            cursor: "pointer",
+                            width: "100%",
+                            fontFamily: "inherit",
+                            textAlign: "left",
+                          }}
+                        >
+                          <span style={{ width: 28, flexShrink: 0, fontFamily: MONO, fontSize: 9.5, color: C.faint, textAlign: "right" }}>
+                            B{s.batch}
+                          </span>
+                          <div style={{ flex: 1, position: "relative", height: 10 }}>
+                            <div style={{ position: "absolute", left: "50%", top: 0, bottom: 0, width: 1, background: C.hair }} />
+                            <div
+                              style={{
+                                position: "absolute",
+                                top: 1,
+                                height: 8,
+                                borderRadius: 2,
+                                background: mechFill(s.mechanism),
+                                left: s.delta < 0 ? `calc(50% - ${w}%)` : "50%",
+                                width: w + "%",
+                              }}
+                            />
+                          </div>
+                          <span style={{ width: 38, flexShrink: 0, fontFamily: MONO, fontSize: 9.5, textAlign: "right", color: MECH_C[s.mechanism] }}>
+                            {s.delta >= 0 ? "+" : ""}
+                            {s.delta}W
+                          </span>
+                        </button>
+                      );
+                    })}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       ) : null}
 
