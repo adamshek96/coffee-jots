@@ -4,12 +4,16 @@ import { C, FAMILIES, MONO } from "../lib/constants";
 import type { Mini } from "../lib/insights";
 
 /**
- * The chart at the foot of an insight card, shrunk to a glyph.
+ * The chart at the foot of an insight card.
  *
  * Each variant is a miniature of something the Analytics screen already draws,
  * down to the same geometry — the palate radar comes straight out of
  * wheelGeom(), the curve out of curveBands() — so the deck previews that
  * screen instead of inventing a second visual language for the same numbers.
+ *
+ * Drawn at card size rather than glyph size: rings and spokes on the radar,
+ * counts on the bars, a legend under the ribbons. There's room on a card for
+ * the chart to be a chart.
  *
  * `live` drives the entrance motion. The deck remounts this on the card it has
  * flipped to, which replays the animation; the cards either side render the
@@ -20,12 +24,12 @@ import type { Mini } from "../lib/insights";
  * Analytics — reading a value off the chart shouldn't navigate away from it.
  */
 export function MiniViz({ mini, live, h = 50 }: { mini: Mini; live: boolean; h?: number }) {
-  const H = h;
   const [picked, setPicked] = useState<string | null>(null);
   // Every root claims the full width explicitly. Several of these size their
   // contents in percentages, and as a flex item with auto width that resolves
   // against nothing and collapses the whole chart to a sliver.
   const fill = { width: "100%", minWidth: 0, position: "relative" } as const;
+  const detailed = h >= 80;
 
   /** Select a part without opening the card underneath. */
   const pick = (e: { stopPropagation: () => void }, text: string) => {
@@ -39,14 +43,14 @@ export function MiniViz({ mini, live, h = 50 }: { mini: Mini; live: boolean; h?:
         position: "absolute",
         left: 0,
         right: 0,
-        top: -2,
+        top: -3,
         textAlign: "center",
         fontFamily: MONO,
         fontSize: 10,
         fontWeight: 700,
         color: C.cream,
         pointerEvents: "none",
-        zIndex: 2,
+        zIndex: 3,
       }}
     >
       <span style={{ background: C.ink, borderRadius: 999, padding: "2px 8px", whiteSpace: "nowrap" }}>{picked}</span>
@@ -57,53 +61,73 @@ export function MiniViz({ mini, live, h = 50 }: { mini: Mini; live: boolean; h?:
     const max = Math.max(1, ...mini.bars.map((b) => b.n));
     const barColor = mini.c === "rust" ? C.rust : mini.c === "clay" ? C.clayBrew : C.olive;
     return (
-      <div style={{ ...fill, display: "flex", alignItems: "flex-end", gap: 3, height: H }}>
+      <div style={{ ...fill, display: "flex", alignItems: "flex-end", gap: 3, height: h }}>
         {readout}
-        {mini.bars.map((b, i) => (
-          <button
-            key={b.label + i}
-            onClick={(e) => pick(e, `${b.label} · ${Math.round(b.n)} ${mini.unit}`)}
-            style={{
-              flex: 1,
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "center",
-              height: "100%",
-              justifyContent: "flex-end",
-              gap: 3,
-              border: "none",
-              background: "none",
-              padding: 0,
-              cursor: "pointer",
-              minWidth: 0,
-            }}
-          >
-            <div
-              className={live ? "cjBar" : undefined}
+        {/* the floor the bars stand on */}
+        <div style={{ position: "absolute", left: 0, right: 0, bottom: 11, height: 1, background: C.hair, opacity: 0.7 }} />
+        {mini.bars.map((b, i) => {
+          const dim = picked != null && !picked.startsWith(b.label);
+          return (
+            <button
+              key={b.label + i}
+              onClick={(e) => pick(e, `${b.label} · ${Math.round(b.n)} ${mini.unit}`)}
               style={{
-                width: "100%",
-                height: (10 + (b.n / max) * 90).toFixed(1) + "%",
-                borderRadius: "3px 3px 1px 1px",
-                background: barColor,
-                opacity: b.n ? (picked && !picked.startsWith(b.label) ? 0.35 : 1) : 0.22,
-                transition: "opacity 160ms",
-                animationDelay: `${i * 55}ms`,
+                flex: 1,
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                height: "100%",
+                justifyContent: "flex-end",
+                gap: 2,
+                border: "none",
+                background: "none",
+                padding: 0,
+                cursor: "pointer",
+                minWidth: 0,
               }}
-            />
-            <span style={{ fontSize: 7.5, letterSpacing: "0.04em", color: C.faint, lineHeight: 1 }}>{b.label}</span>
-          </button>
-        ))}
+            >
+              {detailed ? (
+                <span
+                  style={{
+                    fontFamily: MONO,
+                    fontSize: 8.5,
+                    fontWeight: 700,
+                    color: b.n ? C.ink : "transparent",
+                    lineHeight: 1,
+                    opacity: dim ? 0.35 : 1,
+                  }}
+                >
+                  {b.n ? Math.round(b.n) : "0"}
+                </span>
+              ) : null}
+              <div
+                className={live ? "cjBar" : undefined}
+                style={{
+                  width: "100%",
+                  height: (10 + (b.n / max) * (detailed ? 78 : 90)).toFixed(1) + "%",
+                  borderRadius: "3px 3px 1px 1px",
+                  background: barColor,
+                  opacity: b.n ? (dim ? 0.35 : 1) : 0.22,
+                  transition: "opacity 160ms",
+                  animationDelay: `${i * 55}ms`,
+                }}
+              />
+              <span style={{ fontSize: 7.5, letterSpacing: "0.04em", color: C.faint, lineHeight: 1 }}>{b.label}</span>
+            </button>
+          );
+        })}
       </div>
     );
   }
 
   if (mini.kind === "segs") {
+    const ribbonH = detailed ? 30 : Math.max(16, Math.round(h * 0.3));
+    // Only the bands with room for it carry their number inside.
+    const legend = mini.segs.filter((s) => s.n > 0).slice(0, 4);
     return (
-      <div style={{ ...fill, height: H, display: "flex", flexDirection: "column", justifyContent: "center" }}>
+      <div style={{ ...fill, height: h, display: "flex", flexDirection: "column", justifyContent: "center", gap: 9 }}>
         {readout}
-        {/* thickens with the space it's given, so it doesn't float as a hairline
-            in a card-sized art window */}
-        <div style={{ display: "flex", height: Math.max(16, Math.round(H * 0.3)), borderRadius: 7, overflow: "hidden" }}>
+        <div style={{ display: "flex", height: ribbonH, borderRadius: 7, overflow: "hidden" }}>
           {mini.segs.map((s, i) => (
             <button
               key={s.label + i}
@@ -115,23 +139,78 @@ export function MiniViz({ mini, live, h = 50 }: { mini: Mini; live: boolean; h?:
                 border: "none",
                 padding: 0,
                 cursor: "pointer",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontFamily: MONO,
+                fontSize: 9.5,
+                fontWeight: 700,
+                color: s.light ? C.ink : C.cream,
                 opacity: picked && !picked.startsWith(s.label) ? 0.4 : 1,
                 transition: "opacity 160ms",
                 animationDelay: `${i * 90}ms`,
+                overflow: "hidden",
               }}
-            />
+            >
+              {detailed && s.v >= 0.13 ? s.n : ""}
+            </button>
           ))}
         </div>
+        {detailed ? (
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "3px 10px" }}>
+            {legend.map((s) => (
+              <span
+                key={s.label}
+                style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 8.5, color: C.muted, minWidth: 0 }}
+              >
+                <span style={{ width: 7, height: 7, borderRadius: 2, background: s.c, flexShrink: 0 }} />
+                <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{s.label}</span>
+              </span>
+            ))}
+          </div>
+        ) : null}
       </div>
     );
   }
 
   if (mini.kind === "dots") {
     const span = mini.hi - mini.lo || 1;
+    const x = (i: number) => (mini.dots.length > 1 ? (i / (mini.dots.length - 1)) * 100 : 50);
+    const y = (v: number) => 86 - ((v - mini.lo) / span) * 72;
     return (
-      <div style={{ ...fill, height: H }}>
+      <div style={{ ...fill, height: h }}>
         {readout}
-        <div style={{ position: "absolute", left: 0, right: 0, top: "50%", height: 1, background: C.hair, opacity: 0.6 }} />
+        {/* the run the dots trace, drawn behind them */}
+        <svg
+          viewBox="0 0 100 100"
+          preserveAspectRatio="none"
+          style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}
+        >
+          <line x1="0" y1="50" x2="100" y2="50" stroke={C.hair} strokeWidth="1" vectorEffect="non-scaling-stroke" />
+          <polyline
+            className={live ? "cjDraw" : undefined}
+            pathLength={100}
+            points={mini.dots.map((v, i) => `${x(i)},${y(v)}`).join(" ")}
+            fill="none"
+            stroke={C.olive}
+            strokeWidth="1.5"
+            strokeLinejoin="round"
+            opacity={0.5}
+            vectorEffect="non-scaling-stroke"
+          />
+        </svg>
+        {detailed ? (
+          <>
+            <span style={{ position: "absolute", right: 0, top: 4, fontFamily: MONO, fontSize: 8, color: C.faint }}>
+              {mini.hi.toFixed(1)}
+              {mini.unit}
+            </span>
+            <span style={{ position: "absolute", right: 0, bottom: 2, fontFamily: MONO, fontSize: 8, color: C.faint }}>
+              {mini.lo.toFixed(1)}
+              {mini.unit}
+            </span>
+          </>
+        ) : null}
         {mini.dots.map((v, i) => (
           <button
             key={i}
@@ -139,8 +218,8 @@ export function MiniViz({ mini, live, h = 50 }: { mini: Mini; live: boolean; h?:
             className={live ? "cjDot" : undefined}
             style={{
               position: "absolute",
-              left: mini.dots.length > 1 ? `calc(${((i / (mini.dots.length - 1)) * 100).toFixed(2)}% - 7px)` : "calc(50% - 7px)",
-              top: `calc(${(88 - ((v - mini.lo) / span) * 76).toFixed(2)}% - 7px)`,
+              left: `calc(${x(i).toFixed(2)}% - 7px)`,
+              top: `calc(${y(v).toFixed(2)}% - 7px)`,
               width: 14,
               height: 14,
               borderRadius: "50%",
@@ -170,49 +249,120 @@ export function MiniViz({ mini, live, h = 50 }: { mini: Mini; live: boolean; h?:
 
   if (mini.kind === "spark") {
     return (
-      <svg viewBox="0 0 100 100" preserveAspectRatio="none" style={{ ...fill, display: "block", height: H }}>
-        {mini.fcX ? <rect x={Number(mini.fcX) - 0.3} y="4" width="0.6" height="92" fill={C.muted} opacity={0.45} /> : null}
-        <path
-          className={live ? "cjDraw" : undefined}
-          d={mini.path}
-          pathLength={100}
-          fill="none"
-          stroke={C.rust}
-          strokeWidth={2}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          vectorEffect="non-scaling-stroke"
-        />
-      </svg>
+      <div style={{ ...fill, height: h }}>
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" style={{ display: "block", width: "100%", height: h }}>
+          {/* a couple of guide lines so the curve has something to sit against */}
+          {[25, 50, 75].map((gy) => (
+            <line
+              key={gy}
+              x1="0"
+              y1={gy}
+              x2="100"
+              y2={gy}
+              stroke={C.hair}
+              strokeWidth="1"
+              opacity={0.45}
+              vectorEffect="non-scaling-stroke"
+            />
+          ))}
+          {mini.fcX ? (
+            <line
+              x1={mini.fcX}
+              y1="2"
+              x2={mini.fcX}
+              y2="98"
+              stroke={C.muted}
+              strokeWidth="1"
+              strokeDasharray="3 3"
+              opacity={0.75}
+              vectorEffect="non-scaling-stroke"
+            />
+          ) : null}
+          <path
+            className={live ? "cjDraw" : undefined}
+            d={mini.path}
+            pathLength={100}
+            fill="none"
+            stroke={C.rust}
+            strokeWidth={2.2}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            vectorEffect="non-scaling-stroke"
+          />
+        </svg>
+        {detailed && mini.fcX ? (
+          <span
+            style={{
+              position: "absolute",
+              left: `calc(${mini.fcX}% + 3px)`,
+              top: 1,
+              fontFamily: MONO,
+              fontSize: 8,
+              fontWeight: 700,
+              color: C.muted,
+            }}
+          >
+            FC
+          </span>
+        ) : null}
+      </div>
     );
   }
 
   const w = wheelGeom(mini.flavors);
   return (
-    <div style={{ ...fill, height: H, display: "flex", justifyContent: "center" }}>
+    <div style={{ ...fill, height: h, display: "flex", justifyContent: "center" }}>
       {readout}
       <svg
         className={live ? "cjScaleIn" : undefined}
-        viewBox="20 20 160 160"
-        style={{ display: "block", height: H, width: H }}
+        viewBox="0 0 200 200"
+        style={{ display: "block", height: h, width: h }}
       >
-        {[w.rings[2], w.rings[4]].map((r, i) => (
-          <polygon key={i} points={r.pts} fill="none" stroke={C.hair} strokeWidth={1.6} opacity={0.75} />
+        {/* the full web, not just an outline — every ring and every spoke */}
+        {w.rings.map((r, i) => (
+          <polygon
+            key={i}
+            points={r.pts}
+            fill="none"
+            stroke={C.hair}
+            strokeWidth={i === w.rings.length - 1 ? 1.8 : 1}
+            opacity={i === w.rings.length - 1 ? 0.9 : 0.45}
+          />
         ))}
-        <polygon points={w.poly} fill={C.rust} fillOpacity={0.22} stroke={C.rust} strokeWidth={2.4} />
+        {w.spokes.map((s, i) => (
+          <line key={i} x1="100" y1="100" x2={s.x} y2={s.y} stroke={C.hair} strokeWidth={1} opacity={0.45} />
+        ))}
+        <polygon points={w.poly} fill={C.rust} fillOpacity={0.24} stroke={C.rust} strokeWidth={2.6} />
+        {detailed
+          ? w.tips.map((t, i) => (
+              <text
+                key={i}
+                x={t.x}
+                y={t.y}
+                textAnchor="middle"
+                fontSize={15}
+                fontWeight={700}
+                fontFamily={MONO}
+                fill={t.c}
+                opacity={t.op}
+              >
+                {t.t}
+              </text>
+            ))
+          : null}
         {w.vertexDots.map((d, i) => (
           <circle
-            key={i}
+            key={"hit" + i}
             cx={d.x}
             cy={d.y}
-            r={9}
+            r={11}
             fill="transparent"
             style={{ cursor: "pointer" }}
             onClick={(e) => pick(e, `${FAMILIES[i].name} · ${(mini.flavors[FAMILIES[i].name] || 0).toFixed(1)}`)}
           />
         ))}
         {w.vertexDots.map((d, i) => (
-          <circle key={"v" + i} cx={d.x} cy={d.y} r={d.r * 0.9} fill={d.c} pointerEvents="none" />
+          <circle key={"v" + i} cx={d.x} cy={d.y} r={d.r} fill={d.c} pointerEvents="none" />
         ))}
       </svg>
     </div>

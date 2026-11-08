@@ -1,5 +1,5 @@
 import type { Bean, Roast } from "../types";
-import { avg, curveBands, devWindow, fmt, lossPct, originStamps } from "./calc";
+import { avg, curveBands, devPct, devWindow, fmt, lossPct, originStamps } from "./calc";
 import { FAMILIES, LEVELS, PHASE } from "./constants";
 
 /**
@@ -78,7 +78,10 @@ export function buildInsights(roasts: Roast[], beans: Bean[]): Insight[] {
     label: "Roasts",
     value: String(total),
     mono: true,
-    note: busiest.n ? `${busiest.full} was your busiest month — ${busiest.n} of them.` : "Every roast you've logged.",
+    // The stat line already carries the busiest month; this says when it all
+    // started instead. Every note on every card works this way — if the
+    // numbers below it already say a thing, the sentence says a different one.
+    note: `Spread over ${monthsSeen} month${monthsSeen === 1 ? "" : "s"}, back to ${new Date(chron[0].createdAt).toLocaleDateString(undefined, { month: "long" })}.`,
     stats: [
       { k: "This month", v: String(mo[mo.length - 1].n) },
       { k: "Busiest", v: busiest.n ? `${busiest.label} ${busiest.n}` : "—" },
@@ -93,13 +96,14 @@ export function buildInsights(roasts: Roast[], beans: Bean[]): Insight[] {
     const s = bands.series[0];
     const durs = roasts.map((r) => r.durationSec).filter((x): x is number => !!x);
     const fcs = roasts.map((r) => r.events?.fc?.t).filter((x): x is number => x != null);
+    const devs = roasts.map(devPct).filter((x): x is number => x != null);
     out.push({
       id: "curve",
       label: "Typical roast",
       value: durs.length ? fmt(Math.round(avg(durs)!)) : "—",
       mono: true,
-      note: fcs.length
-        ? `First crack usually lands around ${fmt(Math.round(avg(fcs)!))}.`
+      note: devs.length
+        ? `About ${Math.round(avg(devs)!)}% of the run happens after first crack.`
         : `The line ${s.n} of your roasts hold to.`,
       stats: [
         { k: "First crack", v: fcs.length ? fmt(Math.round(avg(fcs)!)) : "—" },
@@ -159,7 +163,14 @@ export function buildInsights(roasts: Roast[], beans: Bean[]): Insight[] {
       label: "Roast level",
       value: top[0],
       mono: false,
-      note: `Where you land most — ${top[1]} of the ${lvTotal} you gave a level.`,
+      note: (() => {
+        const used = LEVELS.filter((L) => lv[L.name]);
+        const lightest = used[0].name;
+        const darkest = used[used.length - 1].name;
+        return used.length === 1
+          ? `Every levelled roast came out ${lightest}.`
+          : `Your whole journal sits between ${lightest} and ${darkest} — nothing lighter.`;
+      })(),
       stats: Object.entries(lv)
         .sort((a, b) => b[1] - a[1])
         .slice(0, 3)
@@ -191,7 +202,10 @@ export function buildInsights(roasts: Roast[], beans: Bean[]): Insight[] {
       label: "Avg rating",
       value: mean.toFixed(1) + "★",
       mono: true,
-      note: `${rc[topStar - 1]} of ${ratedN} rated roasts came out at ${topStar}.`,
+      note:
+        total > ratedN
+          ? `${total - ratedN} roast${total - ratedN === 1 ? "" : "s"} still waiting on a rating.`
+          : `Every roast in the journal has been tasted and scored.`,
       stats: [
         { k: "Rated", v: String(ratedN) },
         { k: "4★ and up", v: String(rc[3] + rc[4]) },
@@ -217,7 +231,7 @@ export function buildInsights(roasts: Roast[], beans: Bean[]): Insight[] {
       label: "Avg loss",
       value: avg(lossChron)!.toFixed(1) + "%",
       mono: true,
-      note: `Your last ${recent.length} ran between ${lo.toFixed(1)}% and ${hi.toFixed(1)}%.`,
+      note: `Lately you're holding a ${(hi - lo).toFixed(1)}% spread, against ${(Math.max(...lossChron) - Math.min(...lossChron)).toFixed(1)}% across the whole journal.`,
       stats: [
         { k: "Lowest", v: Math.min(...lossChron).toFixed(1) + "%" },
         { k: "Highest", v: Math.max(...lossChron).toFixed(1) + "%" },
@@ -246,7 +260,13 @@ export function buildInsights(roasts: Roast[], beans: Bean[]): Insight[] {
       label: "Your palate",
       value: top[1].toFixed(1),
       mono: true,
-      note: `${top[0]} leads, averaged across every bean you've tasted.`,
+      // The stat line gives the three loudest, so this names the quiet end.
+      note: (() => {
+        const absent = FAMILIES.filter((f) => !agg[f.name]).map((f) => f.name);
+        if (absent.length >= 2) return `${absent.slice(0, 2).join(" and ")} never show up at all.`;
+        const low = Object.entries(agg).sort((a, b) => a[1] - b[1])[0];
+        return `${low[0]} is the quietest thing in your cup, at ${low[1].toFixed(1)}.`;
+      })(),
       stats: Object.entries(agg)
         .sort((a, b) => b[1] - a[1])
         .slice(0, 3)
@@ -264,7 +284,10 @@ export function buildInsights(roasts: Roast[], beans: Bean[]): Insight[] {
       label: "Countries",
       value: String(stamps.length),
       mono: true,
-      note: `${top.origin} alone is ${top.count || 0} of your ${total}.`,
+      note: (() => {
+        const newest = [...stamps].sort((a, b) => (b.firstTs || 0) - (a.firstTs || 0))[0];
+        return `Newest stamp is ${newest.origin}, first roasted ${new Date(newest.firstTs || Date.now()).toLocaleDateString(undefined, { month: "long" })}.`;
+      })(),
       stats: [...stamps]
         .sort((a, b) => (b.count || 0) - (a.count || 0))
         .slice(0, 3)
@@ -289,11 +312,11 @@ export function buildInsights(roasts: Roast[], beans: Bean[]): Insight[] {
       label: "Green roasted",
       value: grams >= 1000 ? (grams / 1000).toFixed(2) + " kg" : Math.round(grams) + " g",
       mono: true,
-      note: `About ${Math.round(grams / total)} g in the hopper per roast.`,
+      note: `Near enough ${Math.max(1, Math.round(grams / 250))} bags of 250 g through the machine.`,
       stats: [
         { k: "Per roast", v: Math.round(grams / total) + " g" },
         { k: "This month", v: Math.round(mo[mo.length - 1].g) + " g" },
-        { k: "Busiest", v: Math.round(Math.max(...mo.map((m) => m.g))) + " g" },
+        { k: "Best month", v: Math.round(Math.max(...mo.map((m) => m.g))) + " g" },
       ],
       mini: { kind: "bars", bars: mo.map((m) => ({ label: m.label, n: m.g })), c: "clay", unit: "g" },
     });
@@ -309,7 +332,10 @@ export function buildInsights(roasts: Roast[], beans: Bean[]): Insight[] {
       label: "Evenness",
       value: avg(evens)!.toFixed(1),
       mono: true,
-      note: `Out of five, across the ${evens.length} roasts you looked at closely.`,
+      note:
+        total > evens.length
+          ? `You looked this closely at ${evens.length} of ${total} — the rest went unexamined.`
+          : `You've checked the bean bed on every single roast.`,
       stats: [
         { k: "Scored", v: String(evens.length) },
         { k: "4 and up", v: String(dist[3] + dist[4]) },
@@ -336,10 +362,13 @@ export function buildInsights(roasts: Roast[], beans: Bean[]): Insight[] {
       label: "Cadence",
       value: med < 1 ? "Same day" : med.toFixed(1) + " days",
       mono: true,
-      note:
-        med < 1
-          ? `At least half follow the one before within a day, over ${span} days of journal.`
-          : `Typical gap between roasts, over ${span} days of journal.`,
+      note: (() => {
+        const since = Math.floor((Date.now() - chron[chron.length - 1].createdAt) / MS_DAY);
+        if (since >= 2) return `It's been ${since} days since your last one.`;
+        return med < 1
+          ? `At least half of them follow the roast before within a day.`
+          : `You rarely let more than ${Math.round(Math.max(...gaps))} days go by.`;
+      })(),
       stats: [
         { k: "Longest gap", v: Math.round(Math.max(...gaps)) + " d" },
         { k: "Journal", v: span + " d" },
