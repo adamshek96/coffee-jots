@@ -686,11 +686,11 @@ export function LiveRoast() {
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "space-between",
-                    gap: 10,
-                    padding: "10px 14px",
+                    gap: 8,
+                    padding: "6px 11px",
                     marginBottom: 7,
-                    fontSize: 11,
-                    letterSpacing: "0.04em",
+                    fontSize: 10,
+                    letterSpacing: "0.02em",
                     // Already on it: say so rather than vanishing. A chip that
                     // disappears on tap shunts every button under it upward,
                     // which is the last thing you want mid-roast.
@@ -699,10 +699,21 @@ export function LiveRoast() {
                       : { background: C.olive, color: C.cream }),
                   }}
                 >
-                  <span style={{ textAlign: "left", minWidth: 0, fontWeight: 400, opacity: 0.9, lineHeight: 1.3 }}>
-                    {suggestW === a.watts ? "matched · " + suggestLabel : suggestLabel}
+                  {/* one line, always — this sits between you and the beans */}
+                  <span
+                    style={{
+                      textAlign: "left",
+                      minWidth: 0,
+                      fontWeight: 400,
+                      opacity: 0.9,
+                      whiteSpace: "nowrap",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                    }}
+                  >
+                    {suggestW === a.watts ? "matched" : suggestLabel}
                   </span>
-                  <span style={{ fontSize: 16, fontWeight: 700, flexShrink: 0 }}>
+                  <span style={{ fontSize: 14, fontWeight: 700, flexShrink: 0 }}>
                     {suggestW}
                     {D.unit}
                   </span>
