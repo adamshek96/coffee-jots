@@ -179,7 +179,12 @@ export function ClayObject({
         const hit = ray.intersectObject(stage.pivot, true)[0];
         const part = hit?.object.userData?.part;
         if (part) cb.current(part as string);
-      } else kick();
+      }
+      // Always, not just on a drag release: a tap landing mid-intro (the
+      // settle-in easing right after mount) used to freeze the object
+      // wherever that animation happened to be, since nothing was left to
+      // resume the loop that was driving it.
+      kick();
     };
 
     const key = (e: KeyboardEvent) => {

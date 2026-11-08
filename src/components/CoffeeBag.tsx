@@ -15,11 +15,14 @@ export function CoffeeBag({
   height = 240,
   face = "front",
   label,
+  onTap,
 }: {
   art: BagArt;
   height?: number;
   face?: "front" | "back";
   label: string;
+  /** A tap that isn't a drag — any part of the bag counts as "the sticker". */
+  onTap?: () => void;
 }) {
   // Rebuilding on every swatch tap would throw away the rotation you'd set,
   // so the design rides in as a tune: one number in, both faces re-printed.
@@ -36,6 +39,7 @@ export function CoffeeBag({
       tilt={0.1}
       shadow={[1.1, 0.5]}
       label={label}
+      onPartTap={onTap ? () => onTap() : undefined}
     />
   );
 }

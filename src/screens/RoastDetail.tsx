@@ -4,7 +4,19 @@ import { S, ScreenHeader } from "../components/ui";
 import { ClayObject } from "../components/ClayObject";
 import { CoffeeBag } from "../components/CoffeeBag";
 import { bagArtFor } from "../lib/bagArt";
-import { crackDuration, devPct, devWindow, dirArrow, fmt, fmtSigned, heatMarksOf, lossPct, readings } from "../lib/calc";
+import {
+  avg,
+  crackDuration,
+  curveFor,
+  devPct,
+  devWindow,
+  dirArrow,
+  fmt,
+  fmtSigned,
+  heatMarksOf,
+  lossPct,
+  readings,
+} from "../lib/calc";
 import { buildPopper, tunePopper } from "../lib/models/popper";
 import { C, KEYS, LEVELS, MONO, MS, PHASE, SHADES } from "../lib/constants";
 import { useStore } from "../store";
@@ -14,6 +26,7 @@ export function RoastDetail() {
   const r = st.roasts.find((x) => x.id === st.detailId);
   // Declared before the early return below — a hook can't come after one.
   const [autoCmpOff, setAutoCmpOff] = useState(false);
+  const [curveOpen, setCurveOpen] = useState(false);
   const profile = st.settings.profile;
   const bagArt = useMemo(
     () => bagArtFor(profile, r || null),
@@ -24,6 +37,17 @@ export function RoastDetail() {
     if (!r) set({ screen: "home", detailId: null });
   }, [r, set]);
   if (!r) return null;
+
+  // The sticker peels back to this — a compact profile, not a repeat of the
+  // full watts-curve card further down the page.
+  const cg = curveFor(r);
+  const sameBean = st.roasts.filter((x) => x.beanName === r.beanName && x.id !== r.id);
+  const beanDevs = sameBean.map(devPct).filter((x): x is number => x != null);
+  const thisDev = devPct(r);
+  const devCompare =
+    thisDev != null && beanDevs.length >= 2
+      ? `Development ran ${Math.round(thisDev)}% here, against ${Math.round(avg(beanDevs)!)}% typical for this bean across ${beanDevs.length} other roasts.`
+      : null;
 
   const ev = r.events || {};
   const LV = LEVELS.find((x) => x.name === r.roastLevel);
@@ -272,9 +296,65 @@ export function RoastDetail() {
           art={bagArt}
           height={300}
           face="back"
-          label={`Your coffee bag, back label printed with batch ${r.batch || 1} of ${r.beanName}`}
+          label={`Your coffee bag, back label printed with batch ${r.batch || 1} of ${r.beanName}. Tap to peel back the roast profile.`}
+          onTap={() => setCurveOpen((o) => !o)}
         />
-        <div style={{ ...S.mono9, textAlign: "center" }}>drag to turn it over</div>
+        <div style={{ ...S.mono9, textAlign: "center" }}>drag to turn it over · tap the sticker for the profile</div>
+
+        {curveOpen && cg ? (
+          <div
+            key={r.id}
+            className="cjPeel"
+            style={{
+              marginTop: 10,
+              paddingTop: 12,
+              borderTop: `1px solid ${C.hair}`,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+              <div style={S.sectionLabel}>Roast profile</div>
+              <button
+                onClick={() => setCurveOpen(false)}
+                style={{ border: "none", background: "none", color: C.muted, fontSize: 16, cursor: "pointer", padding: 2, lineHeight: 1 }}
+                aria-label="Close roast profile"
+              >
+                ✕
+              </button>
+            </div>
+            <div style={{ position: "relative", height: 130, marginTop: 10 }}>
+              <svg viewBox="0 0 100 100" preserveAspectRatio="none" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", overflow: "visible" }}>
+                <path
+                  d={cg.path}
+                  style={{ fill: "none", stroke: C.rust, strokeWidth: 2.4, strokeLinejoin: "round", strokeLinecap: "round", vectorEffect: "non-scaling-stroke" }}
+                />
+              </svg>
+              {cg.dots.map((d, i) => (
+                <div
+                  key={i}
+                  style={{
+                    position: "absolute",
+                    left: d.x + "%",
+                    top: d.y + "%",
+                    transform: "translate(-50%,-50%)",
+                    width: 8,
+                    height: 8,
+                    borderRadius: "50%",
+                    background: C.paperLight,
+                    border: `2px solid ${C.rust}`,
+                  }}
+                />
+              ))}
+            </div>
+            <div style={{ display: "flex", height: 8, marginTop: 6, borderRadius: 3, overflow: "hidden" }}>
+              {cg.shadeSegs.map((s, i) => (
+                <div key={i} style={{ width: s.w + "%", background: s.c }} />
+              ))}
+            </div>
+            <div style={{ fontSize: 12.5, color: C.muted, marginTop: 10, lineHeight: 1.5 }}>
+              {devCompare || `${(r.axis || "watts") + " over time"} — not enough other roasts of this bean yet to compare.`}
+            </div>
+          </div>
+        ) : null}
       </div>
 
       {/* title card */}

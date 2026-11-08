@@ -1,4 +1,4 @@
-import { devPct, fmt, lossPct } from "./calc";
+import { lossPct } from "./calc";
 import type { BagPattern } from "./constants";
 import type { BagArt, BagBack } from "./models/bag";
 import type { Profile, Roast } from "../types";
@@ -18,23 +18,18 @@ export function bagArtFor(profile: Profile, roast?: Roast | null): BagArt {
   };
 }
 
-/** The facts worth printing on the back, in the order a bag prints them. */
+/**
+ * The facts worth printing on the back — kept short on purpose. The sticker
+ * is a label, not the detail screen underneath it; tapping it opens the real
+ * profile chart rather than cramming the rest of the stats in here too.
+ */
 export function backFor(r: Roast): BagBack {
   const loss = lossPct(r);
-  const dev = devPct(r);
   const rows: { k: string; v: string }[] = [
     { k: "Roasted", v: new Date(r.createdAt).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "2-digit" }) },
   ];
   if (r.roastLevel) rows.push({ k: "Level", v: r.roastLevel });
-  if (r.greenWeight)
-    rows.push({
-      k: "In / out",
-      v: Math.round(r.greenWeight) + (r.roastedWeight ? " → " + Math.round(r.roastedWeight) + " g" : " g"),
-    });
   if (loss != null) rows.push({ k: "Weight loss", v: loss.toFixed(1) + "%" });
-  if (r.durationSec) rows.push({ k: "Roast time", v: fmt(r.durationSec) });
-  if (r.events?.fc) rows.push({ k: "First crack", v: fmt(r.events.fc.t) });
-  if (dev != null) rows.push({ k: "Development", v: Math.round(dev) + "%" });
   if (r.rating) rows.push({ k: "Cupped", v: "★".repeat(r.rating) });
 
   return {

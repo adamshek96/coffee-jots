@@ -37,7 +37,10 @@ export interface BagArt {
 
 const W = 1.0;
 const H = 1.36;
-const D = 0.46;
+// Slimmer than the first pass — kraft bags read as flat-ish packets, not
+// bricks, and a shallower body is what let the fold and tie stop looking
+// like they were glued onto a box.
+const D = 0.34;
 const R = 0.1;
 /** Panel size, inside the bevel. */
 const PW = 0.74;
@@ -165,6 +168,22 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, x: number, y: number,
   return y;
 }
 
+/** How many lines `wrap` will actually need, without drawing anything. */
+function wrapLineCount(ctx: CanvasRenderingContext2D, text: string, max: number, maxLines: number): number {
+  const words = text.split(/\s+/);
+  let line = "";
+  let n = 1;
+  for (const word of words) {
+    const next = line ? line + " " + word : word;
+    if (ctx.measureText(next).width > max && line) {
+      n++;
+      line = word;
+      if (n >= maxLines) break;
+    } else line = next;
+  }
+  return Math.min(n, maxLines);
+}
+
 function paintFront(cv: HTMLCanvasElement, art: BagArt) {
   const ctx = cv.getContext("2d")!;
   paintGround(ctx, art.color, art.accent, art.pattern);
@@ -174,50 +193,25 @@ function paintFront(cv: HTMLCanvasElement, art: BagArt) {
   ctx.textAlign = "center";
   ctx.fillStyle = ink;
 
-  // a little roundel, so a solid bag still has something on it
-  ctx.globalAlpha = 0.9;
-  ctx.lineWidth = 5;
-  ctx.strokeStyle = ink;
-  ctx.beginPath();
-  ctx.arc(cx, 232, 86, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(cx, 232, 74, 0, Math.PI * 2);
-  ctx.stroke();
-  // a bean in the middle of it
-  ctx.beginPath();
-  ctx.ellipse(cx, 232, 30, 42, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = art.color;
-  ctx.lineWidth = 6;
-  ctx.beginPath();
-  ctx.moveTo(cx, 194);
-  ctx.bezierCurveTo(cx + 16, 214, cx - 16, 250, cx, 270);
-  ctx.stroke();
-  ctx.globalAlpha = 1;
-
-  ctx.fillStyle = ink;
-  ctx.font = "700 26px 'Space Mono', monospace";
-  ctx.globalAlpha = 0.72;
-  ctx.fillText("R O A S T E D   B Y", cx, 376);
-  ctx.globalAlpha = 1;
-
+  // Just the name, as legible as the canvas allows — the roundel and the
+  // "roasted by / small batch" captions were competing with the one thing a
+  // bag actually needs to say. The tin-tie already covers the top margin, so
+  // the name is centered in what's left below it.
   const name = (art.roastery || "Coffee Jots").toUpperCase();
-  const size = name.length > 26 ? 40 : name.length > 16 ? 48 : 62;
-  ctx.font = `700 ${size}px 'Space Grotesk', system-ui, sans-serif`;
-  const endY = wrap(ctx, name, cx, 452, TEX_W - 90, size + 8, 3);
-
-  ctx.globalAlpha = 0.65;
-  ctx.lineWidth = 4;
-  ctx.strokeStyle = ink;
-  ctx.beginPath();
-  ctx.moveTo(cx - 90, endY + 18);
-  ctx.lineTo(cx + 90, endY + 18);
-  ctx.stroke();
-
-  ctx.font = "400 24px 'Space Mono', monospace";
-  ctx.fillText("SMALL BATCH · HOME ROASTED", cx, endY + 60);
-  ctx.globalAlpha = 1;
+  const maxW = TEX_W - 70;
+  const bandClearance = 118;
+  const usableH = TEX_H - bandClearance - 40;
+  let size = 96;
+  let lh = 0;
+  let lines = 1;
+  for (; size >= 42; size -= 4) {
+    ctx.font = `700 ${size}px 'Space Grotesk', system-ui, sans-serif`;
+    lines = wrapLineCount(ctx, name, maxW, 3);
+    lh = size * 1.08;
+    if (lines * lh <= usableH) break;
+  }
+  const startY = bandClearance + (usableH - lines * lh) / 2 + lh * 0.78;
+  wrap(ctx, name, cx, startY, maxW, lh, lines);
 }
 
 function paintBack(cv: HTMLCanvasElement, art: BagArt) {
@@ -337,8 +331,10 @@ function crease(geo: THREE.BufferGeometry, depth: number) {
     const x = pos.getX(i);
     const y = pos.getY(i);
     const bulge = Math.cos((x / PW) * Math.PI) * Math.cos((y / PH) * Math.PI * 0.6);
-    const ripple = Math.sin(x * 15.5 + y * 4.0) * 0.22 + Math.sin(y * 11.0 - x * 6.0) * 0.16;
-    pos.setZ(i, depth * (bulge * 0.7 + ripple * 0.5));
+    // A light ripple, not a wobble — enough to read as paper, not enough to
+    // throw a stray glint off the panel's edge at a steep viewing angle.
+    const ripple = Math.sin(x * 15.5 + y * 4.0) * 0.1 + Math.sin(y * 11.0 - x * 6.0) * 0.07;
+    pos.setZ(i, depth * (bulge * 0.82 + ripple * 0.35));
   }
   pos.needsUpdate = true;
   geo.computeVertexNormals();
@@ -347,7 +343,7 @@ function crease(geo: THREE.BufferGeometry, depth: number) {
 export function buildBag(): THREE.Group {
   const root = new THREE.Group();
 
-  const bodyGeo = roundedBox(W, H, D, R, 4);
+  const bodyGeo = roundedBox(W, H, D, R, 6);
   const pos = bodyGeo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
@@ -376,16 +372,18 @@ export function buildBag(): THREE.Group {
   body.userData.part = "bag";
   root.add(body);
 
-  // The crimped fold at the very top, sitting slightly proud of the now-flat
-  // seam it caps — the bit you'd tear open.
-  const fold = new THREE.Mesh(roundedBox(W * 0.9, 0.17, D * 0.5, 0.045, 3), clayMaterial("#5E3A24"));
-  fold.position.y = H / 2 - 0.02;
+  // The crimped fold at the very top — thin, close-fitting, and just proud
+  // enough of the now-flat seam it caps to read as doubled-over paper rather
+  // than a block sitting on top of the bag.
+  const fold = new THREE.Mesh(roundedBox(W * 0.9, 0.095, D * 0.42, 0.045, 4), clayMaterial("#5E3A24"));
+  fold.position.y = H / 2 - 0.012;
   fold.userData.part = "bag";
   root.add(fold);
 
-  // The tin-tie band, wrapped fully around just below the fold — the accent
-  // colour, proud enough of the body to read as a separate piece of material.
-  const band = new THREE.Mesh(roundedBox(W * 1.05, 0.17, D * 1.18, 0.05, 3), clayMaterial("#3A2116"));
+  // The tin-tie, wrapped fully around just below the fold — a thin strip of
+  // the accent colour, barely proud of the body. A real tin-tie is a sliver
+  // of coated wire, not a collar.
+  const band = new THREE.Mesh(roundedBox(W * 1.015, 0.075, D * 1.06, 0.028, 4), clayMaterial("#3A2116"));
   band.position.y = H * 0.345;
   band.userData.part = "bag";
   root.add(band);
@@ -401,14 +399,14 @@ export function buildBag(): THREE.Group {
   // and dips the edges back, so a panel sitting flush disappears into the body
   // everywhere except its bulge.
   const f = panel(frontCv);
-  crease(f.mesh.geometry, 0.026);
-  f.mesh.position.z = D / 2 + 0.05;
+  crease(f.mesh.geometry, 0.02);
+  f.mesh.position.z = D / 2 + 0.02;
   f.mesh.userData.part = "front";
   root.add(f.mesh);
 
   const b = panel(backCv);
-  crease(b.mesh.geometry, 0.026);
-  b.mesh.position.z = -(D / 2) - 0.05;
+  crease(b.mesh.geometry, 0.02);
+  b.mesh.position.z = -(D / 2) - 0.02;
   b.mesh.rotation.y = Math.PI;
   b.mesh.userData.part = "back";
   root.add(b.mesh);
