@@ -5,17 +5,18 @@ import type { BagPattern } from "../constants";
 /**
  * Your own bag of coffee.
  *
- * The journal knows what you roasted and how it went; this is the thing you'd
- * actually hand someone. Front carries your roastery, back carries the roast —
- * the same split a real bag has, printed label and all.
+ * Built to match an actual stand-up kraft pouch: a flat front and back, two
+ * gusseted sides that crease inward rather than bulge outward, a flat base
+ * it can stand on, and a plain folded top — no separate coloured tin-tie;
+ * the fold is just the same paper doubled over. The brand lives on a small
+ * bordered badge centred on the front, the way a real bag's sticker does,
+ * not as bare text stretched across the whole face.
  *
- * Built the way the scale's readout is: canvases painted in code, mapped on
- * as textures rather than loaded from anywhere. But the colour and pattern
- * live on the body's own material now, covering the whole bag — not on a
- * separate panel floating in front of a plain-coloured box. A panel still
- * sits proud of the front and back faces, but it carries only the text now;
- * everywhere it's not ink, it's transparent, so the name and the sticker
- * read as printed on the bag rather than stuck to it.
+ * Canvases painted in code, mapped on as textures — nothing here is loaded
+ * from anywhere. Colour and pattern live on the body's own material, so they
+ * cover the whole bag; the badge and the batch sticker are separate, nearly
+ * flat panels sitting just proud of it, transparent everywhere except the
+ * card itself.
  */
 
 export interface BagBack {
@@ -29,7 +30,7 @@ export interface BagBack {
 
 export interface BagArt {
   color: string;
-  /** The tin-tie band and the pattern's second tone. */
+  /** The pattern's second tone — there's no physical tin-tie to colour. */
   accent: string;
   pattern: BagPattern;
   roastery: string;
@@ -39,23 +40,19 @@ export interface BagArt {
 
 const W = 1.0;
 const H = 1.36;
-// Thickness lives in depth, not width — fullness came from widening X by a
-// height-varying amount, which read as "too wide" and, worse, stretched the
-// front texture unevenly by height (a checker grid doesn't stay square when
-// the surface it's mapped to is wider at the belly than at the shoulders).
-// D carries the "thicker" feeling instead, and width stays close to constant
-// top to bottom.
 const D = 0.42;
-const R = 0.1;
-/** Panel size, inside the bevel. */
-const PW = 0.74;
-const PH = 1.06;
+/** How far each side's crease tucks in from the full width — the gusset. */
+const GUSSET = 0.11;
+const CORNER_R = 0.032;
+/** Where the shoulder starts drawing in before the flat top fold. */
+const FOLD_T = 0.88;
+
 const TEX_W = 512;
 const TEX_H = 734;
-/** Where the body stops puffing and starts drawing in toward the fold. */
-const PUFF_T = 0.82;
-/** Where it finishes drawing in — a flat seam by the top edge. */
-const FOLD_T = 0.9;
+/** The label panel's own footprint — bigger than the card drawn on it, so
+ * the card sits centred with patterned bag showing around it. */
+const PW = 0.74;
+const PH = 1.06;
 
 /** Cream on a dark bag, ink on a light one. */
 function inkOn(hex: string): string {
@@ -91,22 +88,19 @@ function paintGrain(ctx: CanvasRenderingContext2D, w: number, h: number, ink: st
 
 /**
  * Soft creased-paper shading — irregular light and dark streaks, mostly
- * upright, at low opacity. The body mesh is too sparse a cage (a handful of
- * bevel rings, no subdivision across the flat of a face) for real geometric
- * ripples to read as anything but faceting, so the unevenness is painted
- * into the material instead: this is what stands in for the rumple a real
- * kraft bag has. Deterministic, like the grain it layers over.
+ * upright, at low opacity. This is what stands in for the rumple a real
+ * kraft bag has; the body mesh itself stays close to true-flat on its two
+ * main faces, the way an actual stand-up pouch does. Deterministic, like
+ * the grain it layers over.
  */
 function paintCrease(ctx: CanvasRenderingContext2D, w: number, h: number) {
   let seed = 23;
   const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
   ctx.save();
-  for (let i = 0; i < 30; i++) {
+  for (let i = 0; i < 24; i++) {
     const cx = rnd() * w;
     const cy = rnd() * h;
     const len = 70 + rnd() * 190;
-    // Mostly vertical, the way a bag actually creases hanging full — with
-    // enough spread that it doesn't read as a repeating stripe of its own.
     const ang = Math.PI / 2 + (rnd() * 0.5 - 0.25);
     const half = 12 + rnd() * 26;
     const dark = rnd() < 0.55;
@@ -135,10 +129,9 @@ function paintCrease(ctx: CanvasRenderingContext2D, w: number, h: number) {
 }
 
 /**
- * The bag's printed ground — the body's own material now, not a panel
- * floating in front of it. Patterns use the roastery's chosen accent, so a
- * design is always two deliberate colours rather than one colour and a tone
- * of itself — closer to how an actual bag separates its paper from its ink.
+ * The bag's printed ground — the body's own material, covering the whole
+ * bag. Patterns use the roastery's chosen accent, so a design is always two
+ * deliberate colours rather than one colour and a tone of itself.
  */
 function paintGround(ctx: CanvasRenderingContext2D, color: string, accent: string, pattern: BagPattern) {
   const w = TEX_W;
@@ -199,9 +192,7 @@ function paintGround(ctx: CanvasRenderingContext2D, color: string, accent: strin
 /**
  * Wrapped text, returning the y it finished at. Every line is clamped to
  * `max`, not just the last one — a single word longer than the line width
- * (a long surname, a word the size-shrink loop below didn't anticipate)
- * used to just draw past the edge and get cut off by the canvas itself,
- * since only the final line had any truncation applied.
+ * used to just draw past the edge and get cut off by the canvas itself.
  */
 function wrap(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, max: number, lh: number, lines = 2): number {
   const fit = (s: string): string => {
@@ -246,49 +237,92 @@ function wrapLineCount(ctx: CanvasRenderingContext2D, text: string, max: number,
   return Math.min(n, maxLines);
 }
 
+/** The cream card every label sits on — front badge and back sticker alike. */
+function paintCard(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+  ctx.fillStyle = "#F4F1E9";
+  ctx.strokeStyle = "rgba(36,29,22,0.22)";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+}
+
+/** A simple bean, the way the roundel on a real bag's badge draws one. */
+function paintBean(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, color: string) {
+  ctx.save();
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, r * 0.74, r, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "#F4F1E9";
+  ctx.lineWidth = r * 0.22;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - r * 0.8);
+  ctx.bezierCurveTo(cx + r * 0.5, cy - r * 0.2, cx - r * 0.5, cy + r * 0.2, cx, cy + r * 0.8);
+  ctx.stroke();
+  ctx.restore();
+}
+
 function paintFront(cv: HTMLCanvasElement, art: BagArt) {
   const ctx = cv.getContext("2d")!;
   // Transparent, not painted — the colour and pattern are the body's own
-  // material now. This canvas carries nothing but the name, so it reads as
-  // printed on the bag rather than as a card sitting in front of it.
+  // material now. This canvas carries only the badge, so it reads as a
+  // label applied to the bag rather than as a card floating in front of it.
   ctx.clearRect(0, 0, TEX_W, TEX_H);
-  const ink = inkOn(art.color);
+
+  const cardW = 300;
+  const cardH = 336;
+  const cardX = (TEX_W - cardW) / 2;
+  const cardY = 244;
+  paintCard(ctx, cardX, cardY, cardW, cardH, 20);
+
   const cx = TEX_W / 2;
+  const badgeY = cardY + 58;
+  ctx.strokeStyle = "#575618";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(cx, badgeY, 38, 0, Math.PI * 2);
+  ctx.stroke();
+  paintBean(ctx, cx, badgeY, 17, "#3A2116");
 
-  ctx.textAlign = "center";
-  ctx.fillStyle = ink;
-  // A soft contact shadow, not an outline — legible over a stripe or a
-  // check without fighting the pattern underneath it.
-  ctx.shadowColor = "rgba(0,0,0,0.4)";
-  ctx.shadowBlur = 22;
-  ctx.shadowOffsetY = 3;
-
-  // Just the name, as big and legible as the canvas allows — the roundel
-  // and the "roasted by / small batch" captions were competing with the one
-  // thing a bag actually needs to say. The tin-tie already covers the top
-  // margin, so the name is centered in what's left below it.
   const name = (art.roastery || "Coffee Jots").toUpperCase();
   const words = name.split(/\s+/);
-  const maxW = TEX_W - 36;
-  const bandClearance = 100;
-  const usableH = TEX_H - bandClearance - 30;
-  let size = 156;
+  const maxW = cardW - 56;
+  let size = 46;
   let lh = 0;
   let lines = 1;
-  for (; size >= 40; size -= 4) {
+  ctx.textAlign = "center";
+  for (; size >= 22; size -= 2) {
     ctx.font = `700 ${size}px 'Space Grotesk', system-ui, sans-serif`;
     // A size only counts if every word in it actually fits the line width —
-    // a line that merely LOOKS like it wraps fine at this size but contains
-    // one overlong word is exactly what broke before.
+    // a line that merely looks like it wraps fine at this size but contains
+    // one overlong word would still draw past the edge.
     const longestWord = Math.max(...words.map((w) => ctx.measureText(w).width));
     if (longestWord > maxW) continue;
     lines = wrapLineCount(ctx, name, maxW, 3);
-    lh = size * 1.05;
-    if (lines * lh <= usableH) break;
+    lh = size * 1.12;
+    if (lh * lines <= 150) break;
   }
-  const startY = bandClearance + (usableH - lines * lh) / 2 + lh * 0.78;
-  wrap(ctx, name, cx, startY, maxW, lh, lines);
-  ctx.shadowColor = "transparent";
+  ctx.fillStyle = "#241D16";
+  const nameTop = badgeY + 58;
+  const endY = wrap(ctx, name, cx, nameTop + lh * 0.72, maxW, lh, lines);
+
+  ctx.strokeStyle = "rgba(36,29,22,0.2)";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(cardX + 36, endY + 10);
+  ctx.lineTo(cardX + cardW - 36, endY + 10);
+  ctx.stroke();
+
+  ctx.fillStyle = "#6B6154";
+  ctx.font = "400 17px 'Space Mono', monospace";
+  ctx.fillText("SMALL BATCH · HOME ROASTED", cx, endY + 40);
 }
 
 function paintBack(cv: HTMLCanvasElement, art: BagArt) {
@@ -320,19 +354,7 @@ function paintBack(cv: HTMLCanvasElement, art: BagArt) {
   const m = 42;
   const lw = TEX_W - m * 2;
   const lh = TEX_H - m * 2;
-  ctx.fillStyle = "#F4F1E9";
-  ctx.strokeStyle = "rgba(36,29,22,0.22)";
-  ctx.lineWidth = 3;
-  const r = 22;
-  ctx.beginPath();
-  ctx.moveTo(m + r, m);
-  ctx.arcTo(m + lw, m, m + lw, m + lh, r);
-  ctx.arcTo(m + lw, m + lh, m, m + lh, r);
-  ctx.arcTo(m, m + lh, m, m, r);
-  ctx.arcTo(m, m, m + lw, m, r);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
+  paintCard(ctx, m, m, lw, lh, 22);
 
   const x = m + 34;
   const right = m + lw - 34;
@@ -388,7 +410,7 @@ function paintBack(cv: HTMLCanvasElement, art: BagArt) {
 interface BagBits {
   body: { cv: HTMLCanvasElement; tex: THREE.CanvasTexture };
   fold: THREE.Mesh;
-  band: THREE.Mesh;
+  foldLip: THREE.Mesh;
   front: { cv: HTMLCanvasElement; tex: THREE.CanvasTexture };
   back: { cv: HTMLCanvasElement; tex: THREE.CanvasTexture };
 }
@@ -399,79 +421,118 @@ function panel(cv: HTMLCanvasElement): { mesh: THREE.Mesh; tex: THREE.CanvasText
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
   const mesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(PW, PH, 10, 14),
+    new THREE.PlaneGeometry(PW, PH, 1, 1),
     new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.95, metalness: 0 }),
   );
   return { mesh, tex };
 }
 
 /**
- * A gentle slump across a panel. Foil bags are never flat — without this the
- * printed faces read as stickers on a box rather than as a bag.
+ * A closed polygon with every corner eased by a quadratic curve — the
+ * generic version of the rectangle-corner rounding `roundedBox` does,
+ * usable on the gusset body's hexagonal cross-section too. `r` can be one
+ * radius for every corner or one per point: a paper bag's outer corners are
+ * soft, but a gusset fold is a crease, not a bulge, so the body below gives
+ * those two points a much smaller radius than the other four.
  */
-function crease(geo: THREE.BufferGeometry, depth: number) {
-  const pos = geo.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const y = pos.getY(i);
-    const bulge = Math.cos((x / PW) * Math.PI) * Math.cos((y / PH) * Math.PI * 0.6);
-    // A light ripple, not a wobble — enough to read as paper, not enough to
-    // throw a stray glint off the panel's edge at a steep viewing angle.
-    const ripple = Math.sin(x * 15.5 + y * 4.0) * 0.1 + Math.sin(y * 11.0 - x * 6.0) * 0.07;
-    pos.setZ(i, depth * (bulge * 0.82 + ripple * 0.35));
+function roundedPolygonShape(points: [number, number][], r: number | number[]): THREE.Shape {
+  const shape = new THREE.Shape();
+  const n = points.length;
+  const radiusAt = (i: number) => (Array.isArray(r) ? r[i] : r);
+  const dirTo = (a: [number, number], b: [number, number]): [number, number] => {
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const len = Math.hypot(dx, dy) || 1;
+    return [dx / len, dy / len];
+  };
+  for (let i = 0; i < n; i++) {
+    const prev = points[(i - 1 + n) % n];
+    const cur = points[i];
+    const next = points[(i + 1) % n];
+    const dIn = dirTo(prev, cur);
+    const dOut = dirTo(cur, next);
+    const edgeIn = Math.hypot(cur[0] - prev[0], cur[1] - prev[1]);
+    const edgeOut = Math.hypot(next[0] - cur[0], next[1] - cur[1]);
+    const rr = Math.min(radiusAt(i), edgeIn * 0.45, edgeOut * 0.45);
+    const start: [number, number] = [cur[0] - dIn[0] * rr, cur[1] - dIn[1] * rr];
+    const end: [number, number] = [cur[0] + dOut[0] * rr, cur[1] + dOut[1] * rr];
+    if (i === 0) shape.moveTo(start[0], start[1]);
+    else shape.lineTo(start[0], start[1]);
+    shape.quadraticCurveTo(cur[0], cur[1], end[0], end[1]);
   }
-  pos.needsUpdate = true;
-  geo.computeVertexNormals();
+  shape.closePath();
+  return shape;
+}
+
+/**
+ * The gusseted body: flat front and back, two sides creased inward, a flat
+ * base. A hexagonal cross-section — the crease is a real vertex, not a
+ * texture trick — extruded along what becomes the vertical axis once
+ * rotated up off the XY plane ExtrudeGeometry draws its shape in.
+ *
+ * `v` ends up negated by that rotation, so "front" (final +Z, matching
+ * where the front panel sits) is written here with v = -halfDepth.
+ */
+function buildGussetGeometry(): THREE.BufferGeometry {
+  const hw = W / 2;
+  const hd = D / 2;
+  const points: [number, number][] = [
+    [-hw, -hd],
+    [hw, -hd],
+    [hw - GUSSET, 0],
+    [hw, hd],
+    [-hw, hd],
+    [-hw + GUSSET, 0],
+  ];
+  // The four real corners are soft, the way paper settles; the two gusset
+  // points stay close to a true crease — a fold, not a rounded bulge.
+  const radii = [CORNER_R, CORNER_R, CORNER_R * 0.22, CORNER_R, CORNER_R, CORNER_R * 0.22];
+  const shape = roundedPolygonShape(points, radii);
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: H,
+    bevelEnabled: true,
+    bevelThickness: CORNER_R * 0.7,
+    bevelSize: CORNER_R * 0.7,
+    bevelSegments: 3,
+    curveSegments: 6,
+  });
+  geo.rotateX(-Math.PI / 2);
+  geo.translate(0, -H / 2, 0);
+  return geo;
 }
 
 export function buildBag(): THREE.Group {
   const root = new THREE.Group();
 
-  const bodyGeo = roundedBox(W, H, D, R, 6);
+  const bodyGeo = buildGussetGeometry();
   const pos = bodyGeo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
     const y = pos.getY(i);
     const z = pos.getZ(i);
     const t = Math.max(0, Math.min(1, (y + H / 2) / H));
-    // Fullness — the belly puff and the wider base — lives in depth only now.
-    // It used to scale width too, which read as "too wide" and, worse,
-    // stretched the front texture by a different amount at every height: a
-    // checker grid can't stay square when the surface it's printed on is
-    // wider at the belly than at the shoulders. Width gets just the fold's
-    // own narrowing near the top seam, nothing that varies with height below
-    // that, so a pattern painted on the front keeps its own proportions.
-    const baseT = Math.max(0, 1 - t / 0.32);
-    const baseBulge = Math.pow(baseT, 1.7) * 0.22;
-    const puffT = Math.min(1, t / PUFF_T);
-    const puff = Math.sin(Math.PI * puffT) * 0.18;
-    const fullnessZ = 1 + puff + baseBulge;
-    // From FOLD_T to the top, the cross-section draws down toward a flat
-    // seam — the crimp above it is what actually reads as "folded", but the
-    // body needs to already be heading there or the fold looks stuck on.
+    // The shoulder draws in before the flat top fold — uniformly, since the
+    // whole hex cross-section just scales toward its own centre.
     const foldT = Math.max(0, (t - FOLD_T) / (1 - FOLD_T));
-    const flattenZ = 1 - 0.82 * foldT;
-    const narrowX = 1 - 0.12 * foldT;
+    const narrow = 1 - 0.22 * foldT;
     const n1 = Math.sin(x * 13.7 + y * 8.3) * Math.cos(y * 9.9 - z * 6.1);
     const n2 = Math.sin(x * 27.0 - y * 19.0 + z * 15.0);
-    const n = n1 * 0.7 + n2 * 0.3;
-    // Eased off right at the pinch: the cross-section is already narrow
-    // there, bevel vertices from opposite sides of the curve sit close
-    // together, and the full-strength noise was enough to shove them past
-    // each other — a self-intersecting fold that read as a second,
-    // unpatterned bag corner ghosted behind the real one.
-    const noiseDamp = 1 - 0.65 * foldT;
+    const n = n1 * 0.6 + n2 * 0.25;
+    // Eased off at the pinch, same reasoning as the old body had: a narrow
+    // cross-section leaves bevel vertices close together, and full-strength
+    // noise there is enough to fold the surface back over itself.
+    const noiseDamp = 1 - 0.7 * foldT;
     pos.setXYZ(
       i,
-      x * narrowX + n * 0.01 * noiseDamp,
-      y + n * 0.005 * noiseDamp,
-      z * fullnessZ * flattenZ + n * 0.008 * noiseDamp,
+      x * narrow + n * 0.006 * noiseDamp,
+      y + n * 0.003 * noiseDamp,
+      z * narrow + n * 0.005 * noiseDamp,
     );
   }
   pos.needsUpdate = true;
   bodyGeo.computeVertexNormals();
 
-  // The colour and the pattern live here now — the body's own material,
+  // The colour and the pattern live here — the body's own material,
   // covering the whole bag, not a panel floating in front of a plain box.
   const bodyCv = document.createElement("canvas");
   bodyCv.width = TEX_W;
@@ -483,21 +544,19 @@ export function buildBag(): THREE.Group {
   body.userData.part = "bag";
   root.add(body);
 
-  // The crimped fold at the very top — thin, close-fitting, and just proud
-  // enough of the now-flat seam it caps to read as doubled-over paper rather
-  // than a block sitting on top of the bag.
-  const fold = new THREE.Mesh(roundedBox(W * 0.9, 0.095, D * 0.42, 0.045, 4), clayMaterial("#5E3A24"));
-  fold.position.y = H / 2 - 0.012;
+  // The folded top — the same paper doubled over, not a separate coloured
+  // piece. No tin-tie: the reference this was built against doesn't have
+  // one, just a plain flat fold. Two creases, not one: a real bag's closure
+  // is folded over on itself more than once, and a single flap read as a
+  // lid rather than paper.
+  const fold = new THREE.Mesh(roundedBox(W * 0.78, 0.1, D * 0.46, 0.04, 4), clayMaterial("#5E3A24"));
+  fold.position.y = H / 2 - 0.01;
   fold.userData.part = "bag";
   root.add(fold);
-
-  // The tin-tie, wrapped fully around just below the fold — a thin strip of
-  // the accent colour, barely proud of the body. A real tin-tie is a sliver
-  // of coated wire, not a collar.
-  const band = new THREE.Mesh(roundedBox(W * 1.015, 0.075, D * 1.06, 0.028, 4), clayMaterial("#3A2116"));
-  band.position.y = H * 0.345;
-  band.userData.part = "bag";
-  root.add(band);
+  const foldLip = new THREE.Mesh(roundedBox(W * 0.74, 0.04, D * 0.4, 0.016, 3), clayMaterial("#4A2E1C"));
+  foldLip.position.y = H / 2 + 0.05;
+  foldLip.userData.part = "bag";
+  root.add(foldLip);
 
   const frontCv = document.createElement("canvas");
   frontCv.width = TEX_W;
@@ -506,18 +565,16 @@ export function buildBag(): THREE.Group {
   backCv.width = TEX_W;
   backCv.height = TEX_H;
 
-  // In front of the face, not behind it. The crease bulges the middle forward
-  // and dips the edges back, so a panel sitting flush disappears into the body
-  // everywhere except its bulge.
+  // Close to flush, not bulged — the front and back faces are flat now, the
+  // way an actual stand-up pouch is, and a label sticks to a flat surface
+  // flat. Just enough proud offset to clear z-fighting.
   const f = panel(frontCv);
-  crease(f.mesh.geometry, 0.02);
-  f.mesh.position.z = D / 2 + 0.02;
+  f.mesh.position.z = D / 2 + 0.012;
   f.mesh.userData.part = "front";
   root.add(f.mesh);
 
   const b = panel(backCv);
-  crease(b.mesh.geometry, 0.02);
-  b.mesh.position.z = -(D / 2) - 0.02;
+  b.mesh.position.z = -(D / 2) - 0.012;
   b.mesh.rotation.y = Math.PI;
   b.mesh.userData.part = "back";
   root.add(b.mesh);
@@ -525,7 +582,7 @@ export function buildBag(): THREE.Group {
   const bits: BagBits = {
     body: { cv: bodyCv, tex: bodyTex },
     fold,
-    band,
+    foldLip,
     front: { cv: frontCv, tex: f.tex },
     back: { cv: backCv, tex: b.tex },
   };
@@ -539,10 +596,9 @@ export function paintBag(root: THREE.Group, art: BagArt) {
   if (!bits) return;
   paintGround(bits.body.cv.getContext("2d")!, art.color, art.accent, art.pattern);
   bits.body.tex.needsUpdate = true;
-  // The fold is the same paper, just doubled over and shadowed — never the
-  // accent. The accent is the tin-tie underneath it.
-  (bits.fold.material as THREE.MeshStandardMaterial).color.set(mix(art.color, "#241D16", 0.32));
-  (bits.band.material as THREE.MeshStandardMaterial).color.set(art.accent);
+  // The fold is the same paper, just doubled over and shadowed.
+  (bits.fold.material as THREE.MeshStandardMaterial).color.set(mix(art.color, "#241D16", 0.3));
+  (bits.foldLip.material as THREE.MeshStandardMaterial).color.set(mix(art.color, "#241D16", 0.42));
   paintFront(bits.front.cv, art);
   paintBack(bits.back.cv, art);
   bits.front.tex.needsUpdate = true;
