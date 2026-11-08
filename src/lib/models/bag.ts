@@ -455,7 +455,18 @@ export function buildBag(): THREE.Group {
     const n1 = Math.sin(x * 13.7 + y * 8.3) * Math.cos(y * 9.9 - z * 6.1);
     const n2 = Math.sin(x * 27.0 - y * 19.0 + z * 15.0);
     const n = n1 * 0.7 + n2 * 0.3;
-    pos.setXYZ(i, x * narrowX + n * 0.016, y + n * 0.007, z * fullnessZ * flattenZ + n * 0.012);
+    // Eased off right at the pinch: the cross-section is already narrow
+    // there, bevel vertices from opposite sides of the curve sit close
+    // together, and the full-strength noise was enough to shove them past
+    // each other — a self-intersecting fold that read as a second,
+    // unpatterned bag corner ghosted behind the real one.
+    const noiseDamp = 1 - 0.65 * foldT;
+    pos.setXYZ(
+      i,
+      x * narrowX + n * 0.01 * noiseDamp,
+      y + n * 0.005 * noiseDamp,
+      z * fullnessZ * flattenZ + n * 0.008 * noiseDamp,
+    );
   }
   pos.needsUpdate = true;
   bodyGeo.computeVertexNormals();
