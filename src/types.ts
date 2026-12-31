@@ -58,6 +58,89 @@ export interface HeatMark {
   watts: number;
 }
 
+/** One green coffee in a blend. */
+export interface BlendPart {
+  beanId: string;
+  beanName: string; // copied at roast time, like Roast.beanName
+  origin?: string;
+  process?: string;
+  grams?: number; // on a roast
+  pct?: number; // on a recipe, 0-100
+}
+
+export interface BlendRecipe {
+  id: string; // "x" + creation ms
+  name: string;
+  parts: BlendPart[]; // pct set, sums to 100
+  notes?: string;
+  createdAt: number;
+}
+
+export interface TastingNote {
+  id: string; // "t" + creation ms
+  createdAt: number;
+  restDays?: number; // from the roast's finishedAt; absent if that roast was deleted
+  source: "voice" | "typed";
+  text: string;
+  flavors?: Record<string, number>; // same families as Bean.flavors
+  rating?: number; // 1-5, cup rating, separate from the roast rating
+  brewId?: string; // if tasted as a particular brew
+}
+
+export type BrewMethod = "cold-immersion" | "cold-drip" | "hot" | "other";
+
+export interface BrewInput {
+  roastId: string;
+  grams: number;
+}
+
+export interface Brew {
+  id: string; // "w" + creation ms
+  createdAt: number;
+  method: BrewMethod;
+  inputs: BrewInput[]; // one roast, or several for a post-roast blend
+  grinder?: string;
+  grind?: string; // free text, e.g. "coarse, 24"
+  waterGrams: number; // ratio = sum(inputs.grams) : waterGrams, computed
+  water?: string;
+  steepStartAt?: number;
+  steepHours?: number; // planned; actual = steepEndAt - steepStartAt
+  steepEndAt?: number;
+  steepTemp?: "fridge" | "room";
+  filter?: string;
+  yieldGrams?: number;
+  serve?: { concentrate: number; water?: number; milk?: number; milkType?: string; ice?: boolean };
+  rating?: number; // 1-5 cup rating
+  flavors?: Record<string, number>;
+  tastings?: TastingNote[];
+  tags?: string[];
+  notes?: string;
+}
+
+export interface RoastPlan {
+  preheat?: { dial: number; sec: number };
+  steps: { at: MilestoneKey | "time"; t?: number; dial: number; targetWatts?: number; fan?: string }[];
+  targets: { yellowingT?: number; fcT?: number; devSec?: number; endT?: number; lossPct?: number; level?: string };
+  change: string; // the one change vs last roast
+  log: string[]; // what to record
+}
+
+export interface CoachNote {
+  id: string; // "c" + creation ms
+  createdAt: number;
+  kind: "plan" | "review" | "tasting" | "brew";
+  roastId?: string; // the roast it reviews, or the roast that used the plan
+  beanId?: string;
+  blendId?: string;
+  inputRoastIds: string[]; // what the coach was shown
+  model: string;
+  skillsVersion: string;
+  summary: string;
+  plan?: RoastPlan;
+  changes?: string[];
+  followed?: boolean; // set when a roast started from this plan
+}
+
 export interface Roast {
   id: string;
   createdAt: number;
@@ -100,6 +183,15 @@ export interface Roast {
   observations?: Observation[];
   heatMarks?: HeatMark[];
   finishedAt?: number;
+  /** The batch this one was paced against (the ghost), picked or automatic. */
+  followedRoastId?: string;
+  /** BlendRecipe.id, when the blend was saved as a recipe. */
+  blendId?: string;
+  /** Two or more parts make a blend; missing means single bean. Grams sum to greenWeight. */
+  blend?: BlendPart[];
+  tastings?: TastingNote[];
+  /** CoachNote.id of the plan this roast followed. */
+  planId?: string;
 }
 
 /**
@@ -177,6 +269,9 @@ export interface ActiveRoast {
   batch: number;
   label?: string;
   ghost: Ghost | null;
+  followedRoastId?: string;
+  blendId?: string;
+  blend?: BlendPart[];
   device: DevSnap;
   deviceName: string;
   unit: string;
@@ -233,11 +328,29 @@ export interface Settings {
   haptics?: boolean;
 }
 
+/** What the app writes. Version 1 is the same without the last three arrays. */
 export interface ExportShape {
-  v: 1;
+  v: 2;
   exportedAt: string;
   roasts: Roast[];
   beans: Bean[];
   devices: Device[];
   wishlist: string[];
+  blends: BlendRecipe[];
+  brews: Brew[];
+  coachNotes: CoachNote[];
+}
+
+/**
+ * A backup file of either version, once read. Beans and devices stay absent
+ * when the file has none, because a restore then keeps the device's own.
+ */
+export interface ImportedJournal {
+  roasts: Roast[];
+  beans?: Bean[];
+  devices?: Device[];
+  wishlist: string[];
+  blends: BlendRecipe[];
+  brews: Brew[];
+  coachNotes: CoachNote[];
 }

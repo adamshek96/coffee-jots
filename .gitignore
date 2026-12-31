@@ -5,5 +5,8 @@ dev-dist
 .DS_Store
 tsconfig.tsbuildinfo
 
+# Real journal exports, used by the round-trip tests when present
+/fixtures/
+
 # Local Netlify folder
 .netlify

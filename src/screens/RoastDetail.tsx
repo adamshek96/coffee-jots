@@ -4,6 +4,8 @@ import { CurveChart, PhaseBreakdown } from "../components/RoastCharts";
 import { S, ScreenHeader } from "../components/ui";
 import { ClayObject } from "../components/ClayObject";
 import { CoffeeBag } from "../components/CoffeeBag";
+import { BrewRow, useNow } from "../components/brew";
+import { brewsOf, newBrew } from "../lib/brew";
 import { bagArtFor } from "../lib/bagArt";
 import {
   avg,
@@ -29,6 +31,7 @@ export function RoastDetail() {
   // Declared before the early return below — a hook can't come after one.
   const [autoCmpOff, setAutoCmpOff] = useState(false);
   const [curveOpen, setCurveOpen] = useState(false);
+  const now = useNow();
   const profile = st.settings.profile;
   const bagArt = useMemo(
     () => bagArtFor(profile, r || null),
@@ -117,6 +120,7 @@ export function RoastDetail() {
   const bean = st.beans.find((b) => b.id === r.beanId || b.name === r.beanName);
   const flavors = bean?.flavors && Object.keys(bean.flavors).length ? bean.flavors : r.flavors || {};
   const hasFlavor = Object.keys(flavors).some((k) => flavors[k]);
+  const brews = brewsOf(st.brews, r.id);
   const shadeObs = (r.observations || []).filter((o) => o.shade != null || o.sound || o.smell);
 
   return (
@@ -319,6 +323,30 @@ export function RoastDetail() {
             {r.beanDesc}
           </div>
         ) : null}
+      </div>
+
+      {/* the cups it became */}
+      <div style={{ ...S.card, marginTop: 12 }}>
+        <div style={{ ...S.sectionLabel, marginBottom: 10 }}>Brews from this roast</div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          {brews.map((b) => (
+            <BrewRow key={b.id} b={b} now={now} onClick={() => set({ screen: "brew", brewId: b.id, brewBack: "detail" })} />
+          ))}
+          <button
+            onClick={() =>
+              set({
+                screen: "brewEdit",
+                brewDraft: newBrew(st.roasts, st.brews, r.id),
+                brewId: null,
+                brewBack: "detail",
+              })
+            }
+            className="pressY"
+            style={{ ...S.secondaryBtn, width: "100%", padding: 12, fontSize: 14, background: C.field }}
+          >
+            Brew this roast
+          </button>
+        </div>
       </div>
 
       {/* curve */}

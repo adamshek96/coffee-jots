@@ -18,6 +18,7 @@ import {
   stackedCurves,
 } from "../lib/calc";
 import type { DriftStretch } from "../lib/calc";
+import { cupByRatio, cupByRest, cupBySteep } from "../lib/brew";
 import { AROMA_COLORS, C, FAMILIES, LEVELS, MONO, PHASE, ROAST_TAGS, SHADES } from "../lib/constants";
 import { useStore } from "../store";
 import type { Roast } from "../types";
@@ -283,6 +284,12 @@ export function Analytics() {
         : trend.shape === "scattered"
           ? `Scattered evenly across the journal, no clear direction — ${trend.rose} up, ${trend.fell} down.`
           : `Too few to call a direction yet — ${trend.rose} up, ${trend.fell} down.`;
+
+  const cups = [
+    { title: "By steep time", rows: cupBySteep(st.brews) },
+    { title: "By ratio, coffee to water", rows: cupByRatio(st.brews) },
+    { title: "By days since roasting", rows: cupByRest(st.brews) },
+  ].filter((g) => g.rows.length);
 
   // how often each tag gets reached for
   const tagCount: Record<string, number> = {};
@@ -1603,6 +1610,34 @@ export function Analytics() {
                 </span>
               </div>
             ))}
+        </div>
+      ) : null}
+
+      {/* the cup, against how it was brewed */}
+      {cups.length > 0 ? (
+        <div style={{ ...S.card, marginTop: 12 }}>
+          <div style={{ ...S.sectionLabel, marginBottom: 4 }}>What makes a good cup</div>
+          <div style={{ fontSize: 12, color: C.muted, lineHeight: 1.5 }}>
+            Average cup rating out of 5, with how many ratings are behind it.
+          </div>
+          {cups.map((g) => (
+            <div key={g.title} style={{ marginTop: 14 }}>
+              <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>{g.title}</div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                {g.rows.map((c) => (
+                  <div key={c.label} style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                    <span style={{ width: 72, fontSize: 12, flexShrink: 0 }}>{c.label}</span>
+                    <div style={{ flex: 1, height: 12, background: C.field, borderRadius: 6, overflow: "hidden" }}>
+                      <div style={{ width: (c.rating / 5) * 100 + "%", height: "100%", background: C.rust, borderRadius: 6 }} />
+                    </div>
+                    <span style={{ fontFamily: MONO, fontSize: 12, width: 62, textAlign: "right", whiteSpace: "nowrap" }}>
+                      {c.rating.toFixed(1)} <span style={{ color: C.muted }}>×{c.n}</span>
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
         </div>
       ) : null}
 

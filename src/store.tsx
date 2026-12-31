@@ -3,29 +3,33 @@ import type { ReactNode } from "react";
 import {
   DEFAULT_SETTINGS,
   deleteBean as dbDeleteBean,
+  deleteBrew as dbDeleteBrew,
   deleteRoast as dbDeleteRoast,
   deleteDevice as dbDeleteDevice,
   loadAll,
-  replaceBeans,
-  replaceDevices,
-  replaceRoasts,
+  replaceJournal,
   saveActive,
   saveBean,
+  saveBrew as dbSaveBrew,
   saveDevice,
   saveRoast,
   saveRoasts,
   saveSettings,
 } from "./db";
 import { FANS, METRICS, MS } from "./lib/constants";
+import { buildExport, readExport } from "./lib/journal";
 import { haptic, setHapticsEnabled } from "./lib/haptics";
 import type { Haptic } from "./lib/haptics";
 import { createPasskey, generateBackupCode, hashPasscode, randomSalt, safeEqual } from "./lib/lock";
 import type {
   ActiveRoast,
   Bean,
+  BlendRecipe,
+  Brew,
+  CoachNote,
   Device,
   DevSnap,
-  ExportShape,
+  ImportedJournal,
   MilestoneKey,
   Profile,
   Roast,
@@ -47,7 +51,10 @@ export type Screen =
   | "profile"
   | "beans"
   | "bean"
-  | "roastEdit";
+  | "roastEdit"
+  | "brews"
+  | "brew"
+  | "brewEdit";
 
 export interface AppState {
   loaded: boolean;
@@ -58,12 +65,19 @@ export interface AppState {
   roasts: Roast[];
   beans: Bean[];
   devices: Device[];
+  blends: BlendRecipe[];
+  brews: Brew[];
+  coachNotes: CoachNote[];
   settings: Settings;
   active: ActiveRoast | null;
   draft: Device | null;
   beanDraft: Bean | null;
   roastDraft: Roast | null;
-  pendingImport: ExportShape | null;
+  brewDraft: Brew | null;
+  brewId: string | null;
+  /** Where a brew's back button goes: the list, Home, or the roast it was opened from. */
+  brewBack: Screen;
+  pendingImport: ImportedJournal | null;
   ghostOn: boolean;
   compareId: string | null;
   shareKind: "roast" | "passport" | null;
@@ -125,11 +139,17 @@ const initialState: AppState = {
   roasts: [],
   beans: [],
   devices: [],
+  blends: [],
+  brews: [],
+  coachNotes: [],
   settings: DEFAULT_SETTINGS,
   active: null,
   draft: null,
   beanDraft: null,
   roastDraft: null,
+  brewDraft: null,
+  brewId: null,
+  brewBack: "brews",
   pendingImport: null,
   ghostOn: true,
   compareId: null,
@@ -181,6 +201,9 @@ export interface Store {
   deleteBeanDraft: () => void;
   saveRoastDraft: () => void;
   deleteRoastDraft: () => void;
+  /** Add a brew or replace the one with its id. */
+  saveBrew: (b: Brew, toast: string) => void;
+  deleteBrew: (id: string) => void;
   setBeanFlavors: (beanId: string, flavors: Record<string, number>) => void;
   useDevice: (id: string) => void;
   toggleWishlist: (origin: string) => void;
@@ -230,6 +253,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         roasts: d.roasts,
         beans: d.beans,
         devices: d.devices,
+        blends: d.blends,
+        brews: d.brews,
+        coachNotes: d.coachNotes,
         settings: d.settings,
         active: d.active,
         obLock: d.settings.lock || "faceid",
@@ -496,6 +522,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       batch: s.setupBatch != null ? s.setupBatch : nextBatch(),
       label: s.setupLabel.trim() || undefined,
       ghost,
+      followedRoastId: g0?.id,
       device: D,
       deviceName: D.name,
       unit: D.unit,
@@ -552,6 +579,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       observations: a.observations,
       heatMarks: a.heatMarks,
       finishedAt: Date.now(),
+      followedRoastId: a.followedRoastId,
     };
     // A country the journal has never seen — the passport gains a stamp, and
     // that is rare enough to be worth feeling. Saving on its own stays silent.
@@ -692,6 +720,26 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     flash("Roast deleted");
   }, [set, touch, flash, persistSettings]);
 
+  const saveBrew = useCallback(
+    (b: Brew, toast: string) => {
+      const s = ref.current;
+      const brews = s.brews.some((x) => x.id === b.id) ? s.brews.map((x) => (x.id === b.id ? b : x)) : [b, ...s.brews];
+      set({ brews });
+      void dbSaveBrew(b).then(touch);
+      flash(toast);
+    },
+    [set, touch, flash],
+  );
+
+  const deleteBrew = useCallback(
+    (id: string) => {
+      set({ brews: ref.current.brews.filter((x) => x.id !== id) });
+      void dbDeleteBrew(id).then(touch);
+      flash("Brew deleted");
+    },
+    [set, touch, flash],
+  );
+
   /** Set a bean's tasting profile directly (used from the roast editor). */
   const setBeanFlavors = useCallback(
     (beanId: string, flavors: Record<string, number>) => {
@@ -761,14 +809,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const exportJournal = useCallback(() => {
     const s = ref.current;
-    const shape: ExportShape = {
-      v: 1,
-      exportedAt: new Date().toISOString(),
-      roasts: s.roasts,
-      beans: s.beans,
-      devices: s.devices,
-      wishlist: s.settings.wishlist,
-    };
+    const shape = buildExport({ ...s, wishlist: s.settings.wishlist });
     const blob = new Blob([JSON.stringify(shape, null, 2)], { type: "application/json" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
@@ -783,20 +824,24 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   /** Apply a parsed journal, replacing what's on the device. */
   const applyImport = useCallback(
-    (d: ExportShape) => {
+    (d: ImportedJournal) => {
       const s = ref.current;
-      const beans: Bean[] = Array.isArray(d.beans) ? d.beans : s.beans;
-      const devices: Device[] = Array.isArray(d.devices) && d.devices.length ? d.devices : s.devices;
-      const roasts: Roast[] = [...d.roasts].sort((a, b) => b.createdAt - a.createdAt);
+      const beans = d.beans || s.beans;
+      const devices = d.devices || s.devices;
+      const roasts = [...d.roasts].sort((a, b) => b.createdAt - a.createdAt);
+      const brews = [...d.brews].sort((a, b) => b.createdAt - a.createdAt);
+      const { blends, coachNotes } = d;
       const settings = {
         ...s.settings,
-        wishlist: Array.isArray(d.wishlist) ? d.wishlist : [],
+        wishlist: d.wishlist,
         activeDeviceId: devices.find((x) => x.id === s.settings.activeDeviceId)
           ? s.settings.activeDeviceId
           : devices[0].id,
       };
-      set({ roasts, beans, devices, settings, pendingImport: null, screen: "home" });
-      void Promise.all([replaceRoasts(roasts), replaceBeans(beans), replaceDevices(devices)]).then(touch);
+      set({ roasts, beans, devices, blends, brews, coachNotes, settings, pendingImport: null, screen: "home" });
+      replaceJournal({ roasts, beans, devices, blends, brews, coachNotes })
+        .then(touch)
+        .catch(() => flash("Restore didn't save. Reload and try again"));
       persistSettings(settings);
       flash("Imported " + roasts.length + " roasts");
     },
@@ -812,14 +857,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     (file: File) => {
       const fr = new FileReader();
       fr.onload = () => {
-        try {
-          const d = JSON.parse(String(fr.result)) as ExportShape;
-          if (!d.roasts || !Array.isArray(d.roasts)) throw new Error("bad file");
-          if (ref.current.roasts.length > 0) set({ pendingImport: d });
-          else applyImport(d);
-        } catch {
-          flash("That file isn't a Jots journal");
-        }
+        const d = readExport(String(fr.result));
+        if (d === "invalid") flash("That file isn't a Jots journal");
+        else if (d === "newer") flash("That backup needs a newer Jots");
+        else if (ref.current.roasts.length > 0) set({ pendingImport: d });
+        else applyImport(d);
       };
       fr.readAsText(file);
     },
@@ -974,6 +1016,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       deleteBeanDraft,
       saveRoastDraft,
       deleteRoastDraft,
+      saveBrew,
+      deleteBrew,
       setBeanFlavors,
       useDevice,
       toggleWishlist,
@@ -1017,6 +1061,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       deleteBeanDraft,
       saveRoastDraft,
       deleteRoastDraft,
+      saveBrew,
+      deleteBrew,
       setBeanFlavors,
       useDevice,
       toggleWishlist,

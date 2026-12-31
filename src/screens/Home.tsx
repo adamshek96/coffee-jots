@@ -1,10 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useNow } from "../components/brew";
 import { ClayObject } from "../components/ClayObject";
 import { CoffeeBag } from "../components/CoffeeBag";
 import { JotsMark } from "../components/JotsMark";
 import { MiniViz } from "../components/MiniViz";
 import { Stamp } from "../components/Stamp";
 import { S } from "../components/ui";
+import { brewTitle, isSteeping, readyAt, steepStatus } from "../lib/brew";
 import { fmt, lossPct, originStamps, stampify } from "../lib/calc";
 import { C, GROT, LEVELS, MONO } from "../lib/constants";
 import { bagArtFor } from "../lib/bagArt";
@@ -71,6 +73,10 @@ export function Home() {
   useEffect(() => {
     void storageEstimate().then(setDbSize);
   }, [st.roasts.length, savedAt]);
+
+  const now = useNow();
+  // Soonest ready first; ones with no planned end sit last.
+  const steeping = st.brews.filter(isSteeping).sort((x, y) => (readyAt(x) ?? Infinity) - (readyAt(y) ?? Infinity) || 0);
 
   const roasts = st.roasts;
   const a = st.active;
@@ -256,6 +262,44 @@ export function Home() {
         </button>
       ) : null}
 
+      {steeping.map((b) => {
+        const s = steepStatus(b, now);
+        return (
+          <button
+            key={b.id}
+            onClick={() => set({ screen: "brew", brewId: b.id, brewBack: "home" })}
+            className="press"
+            style={{
+              ...S.card,
+              width: "100%",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 12,
+              padding: "14px 16px",
+              marginBottom: 12,
+              cursor: "pointer",
+              textAlign: "left",
+              fontFamily: "inherit",
+              color: C.ink,
+              border: `1px solid ${s.ready ? C.rust : C.hair}`,
+            }}
+          >
+            <span style={{ minWidth: 0 }}>
+              <span style={{ display: "block", fontWeight: 700, fontSize: 15 }}>{s.title}</span>
+              <span style={{ display: "block", fontSize: 12, color: C.muted, marginTop: 1 }}>
+                {brewTitle(b, roasts)}
+              </span>
+            </span>
+            <span
+              style={{ fontFamily: MONO, fontSize: 12, fontWeight: 700, color: s.ready ? C.rust : C.ink, flexShrink: 0 }}
+            >
+              {s.sub}
+            </span>
+          </button>
+        );
+      })}
+
       {/* The machine, sitting on the page above the button that starts it. No
           caption — on the home screen it's the object itself doing the work. */}
       <ClayObject
@@ -294,8 +338,13 @@ export function Home() {
         <div style={{ ...S.card, border: `1.5px solid ${C.rust}`, padding: "14px 16px", marginTop: 12, animation: "cjScaleIn 400ms cubic-bezier(0.34, 1.4, 0.5, 1)" }}>
           <div style={{ ...S.sectionLabel, color: C.rust }}>Restore backup?</div>
           <div style={{ fontSize: 13, color: C.ink, marginTop: 6, lineHeight: 1.5 }}>
-            This replaces the {roasts.length} roast{roasts.length === 1 ? "" : "s"} on this device with the{" "}
-            {st.pendingImport.roasts.length} in the file. Your current journal can't be recovered afterwards unless
+            This replaces the {roasts.length} roast{roasts.length === 1 ? "" : "s"}
+            {st.brews.length ? ` and ${st.brews.length} brew${st.brews.length === 1 ? "" : "s"}` : ""} on this device with the{" "}
+            {st.pendingImport.roasts.length}
+            {st.brews.length || st.pendingImport.brews.length
+              ? ` roasts and ${st.pendingImport.brews.length || "no"} brews`
+              : ""}{" "}
+            in the file. Your current journal can't be recovered afterwards unless
             you've exported it.
           </div>
           <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
@@ -379,6 +428,33 @@ export function Home() {
           </button>
         </div>
       ) : null}
+
+      {/* brews */}
+      <button
+        onClick={() => set({ screen: "brews" })}
+        className="press"
+        style={{
+          ...S.card,
+          width: "100%",
+          padding: "14px 16px",
+          marginTop: 14,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          cursor: "pointer",
+          textAlign: "left",
+          fontFamily: "inherit",
+          color: C.ink,
+        }}
+      >
+        <span>
+          <span style={{ ...S.sectionLabel, display: "block" }}>Brews</span>
+          <span style={{ display: "block", fontWeight: 700, fontSize: 16, marginTop: 1 }}>
+            {st.brews.length ? st.brews.length + (st.brews.length === 1 ? " brew" : " brews") : "Log a cold brew"}
+          </span>
+        </span>
+        <span style={{ fontSize: 17, color: C.muted }}>→</span>
+      </button>
 
       {/* analytics strip */}
       <button
@@ -709,7 +785,7 @@ export function Home() {
           <div style={{ minWidth: 0 }}>
             <div style={S.sectionLabel}>Journal data</div>
             <div style={{ fontFamily: MONO, fontSize: 11, color: C.ink, marginTop: 3 }}>
-              {roasts.length} roasts · {st.beans.length} beans · {st.devices.length} devices
+              {roasts.length} roasts · {st.brews.length} brews · {st.beans.length} beans · {st.devices.length} devices
             </div>
             <div style={{ fontFamily: MONO, fontSize: 10, color: C.faint, marginTop: 2 }}>
               {dbSize} on this device ·{" "}
