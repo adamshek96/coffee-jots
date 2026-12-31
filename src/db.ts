@@ -1,5 +1,5 @@
 import Dexie, { type Table } from "dexie";
-import type { ActiveRoast, Bean, Device, Roast, Settings } from "./types";
+import type { ActiveRoast, Bean, BlendRecipe, Brew, CoachNote, Device, Roast, Settings } from "./types";
 
 /** All Dexie access lives in this file. */
 
@@ -8,11 +8,23 @@ interface KV {
   value: unknown;
 }
 
+/**
+ * A brew as stored. IndexedDB can't index a field inside an array of objects,
+ * so the roast ids are copied out to a flat list; it never leaves this file.
+ */
+type BrewRow = Brew & { roastIds: string[] };
+
+const toBrewRow = (b: Brew): BrewRow => ({ ...b, roastIds: [...new Set((b.inputs || []).map((i) => i.roastId))] });
+const fromBrewRow = ({ roastIds: _, ...b }: BrewRow): Brew => b;
+
 class JotsDB extends Dexie {
   roasts!: Table<Roast, string>;
   beans!: Table<Bean, string>;
   devices!: Table<Device, string>;
   settings!: Table<KV, string>;
+  blends!: Table<BlendRecipe, string>;
+  brews!: Table<BrewRow, string>;
+  coachNotes!: Table<CoachNote, string>;
 
   constructor() {
     super("coffeejots");
@@ -21,6 +33,12 @@ class JotsDB extends Dexie {
       beans: "id, name",
       devices: "id",
       settings: "key",
+    });
+    // Only adds tables: every new roast field is optional, so nothing to upgrade.
+    this.version(2).stores({
+      blends: "id, createdAt",
+      brews: "id, createdAt, *roastIds",
+      coachNotes: "id, createdAt, roastId, beanId, blendId",
     });
   }
 }
@@ -111,6 +129,9 @@ export interface LoadedDB {
   devices: Device[];
   settings: Settings;
   active: ActiveRoast | null;
+  blends: BlendRecipe[];
+  brews: Brew[];
+  coachNotes: CoachNote[];
 }
 
 export async function loadAll(): Promise<LoadedDB> {
@@ -145,7 +166,10 @@ export async function loadAll(): Promise<LoadedDB> {
   if (!devices.find((d) => d.id === settings.activeDeviceId)) settings.activeDeviceId = devices[0].id;
   const activeRow = await db.settings.get("active");
   const active = (activeRow?.value as ActiveRoast | null) || null;
-  return { roasts, beans, devices, settings, active };
+  const blends = await db.blends.toArray();
+  const brews = (await db.brews.orderBy("createdAt").reverse().toArray()).map(fromBrewRow);
+  const coachNotes = await db.coachNotes.toArray();
+  return { roasts, beans, devices, settings, active, blends, brews, coachNotes };
 }
 
 export async function saveRoast(r: Roast): Promise<void> {
@@ -160,26 +184,12 @@ export async function deleteRoast(id: string): Promise<void> {
   await db.roasts.delete(id);
 }
 
-export async function replaceRoasts(rs: Roast[]): Promise<void> {
-  await db.transaction("rw", db.roasts, async () => {
-    await db.roasts.clear();
-    await db.roasts.bulkPut(rs);
-  });
-}
-
 export async function saveBean(b: Bean): Promise<void> {
   await db.beans.put(b);
 }
 
 export async function deleteBean(id: string): Promise<void> {
   await db.beans.delete(id);
-}
-
-export async function replaceBeans(bs: Bean[]): Promise<void> {
-  await db.transaction("rw", db.beans, async () => {
-    await db.beans.clear();
-    await db.beans.bulkPut(bs);
-  });
 }
 
 export async function saveDevice(d: Device): Promise<void> {
@@ -190,10 +200,26 @@ export async function deleteDevice(id: string): Promise<void> {
   await db.devices.delete(id);
 }
 
-export async function replaceDevices(ds: Device[]): Promise<void> {
-  await db.transaction("rw", db.devices, async () => {
-    await db.devices.clear();
-    await db.devices.bulkPut(ds);
+export interface JournalTables {
+  roasts: Roast[];
+  beans: Bean[];
+  devices: Device[];
+  blends: BlendRecipe[];
+  brews: Brew[];
+  coachNotes: CoachNote[];
+}
+
+/** Restore a backup: swap every journal table at once, or none if any write fails. */
+export async function replaceJournal(j: JournalTables): Promise<void> {
+  const tables = [db.roasts, db.beans, db.devices, db.blends, db.brews, db.coachNotes];
+  await db.transaction("rw", tables, async () => {
+    await Promise.all(tables.map((t) => t.clear()));
+    await db.roasts.bulkPut(j.roasts);
+    await db.beans.bulkPut(j.beans);
+    await db.devices.bulkPut(j.devices);
+    await db.blends.bulkPut(j.blends);
+    await db.brews.bulkPut(j.brews.map(toBrewRow));
+    await db.coachNotes.bulkPut(j.coachNotes);
   });
 }
 
