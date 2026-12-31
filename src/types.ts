@@ -10,6 +10,7 @@ export type MilestoneKey =
   | "browning"
   | "fc"
   | "fcEnds"
+  | "sc"
   | "extend"
   | "cooling"
   | "drop";
@@ -39,6 +40,7 @@ export interface Observation {
   t: number;
   shade?: number; // index into SHADES
   sound?: string; // one of SOUNDS
+  smell?: string; // one of AROMAS
 }
 
 /**
@@ -65,12 +67,29 @@ export interface Roast {
   process?: string;
   beanDesc?: string;
   batch?: number;
+  /**
+   * What this batch was for, in your own words — "Christmas order", "gift for
+   * Dad", "dialling in the new lot". Optional and usually empty: the batch
+   * number is the identity, this is only for the handful that have a reason
+   * behind them worth remembering a month later.
+   */
+  label?: string;
   greenWeight: number;
   roastedWeight?: number | null;
   roastLevel?: string;
   evenness?: number;
   rating?: number;
   notes?: string;
+  /**
+   * Quick flags for what happened, picked from ROAST_TAGS — not freeform.
+   * A real journal's own notes went from 150-300 characters in its first ten
+   * entries to under 50 (two of them blank) by its last ten, while taps on
+   * other fields held steady the whole way through: typing fatigues, tapping
+   * doesn't. These are the words those early notes actually used — scorched,
+   * patchy, pulled early — turned into something Analytics can count instead
+   * of something only a human rereading the notes can.
+   */
+  tags?: string[];
   flavors?: Record<string, number>; // family -> 0-5
   durationSec?: number;
   preheatSec?: number; // how long the machine warmed up before charge
@@ -83,6 +102,18 @@ export interface Roast {
   finishedAt?: number;
 }
 
+/**
+ * A standing target — dial at a given milestone — as opposed to Ghost, which
+ * paces against one specific past roast. Early roasts of a real journal spent
+ * whole paragraphs of notes re-describing the same plan every time ("preheat
+ * on 4, charge dropping to 3, browning up to 5") because there was nowhere to
+ * save it as a thing; this is that thing.
+ */
+export interface RecipeStep {
+  key: MilestoneKey;
+  dial: number;
+}
+
 export interface Bean {
   id: string;
   name: string;
@@ -92,6 +123,8 @@ export interface Bean {
   desc?: string;
   /** Tasting profile lives with the bean, not the individual roast. */
   flavors?: Record<string, number>;
+  /** Heat targets by milestone. Absent or empty = no standing recipe set. */
+  recipe?: RecipeStep[];
 }
 
 export type MetricKind = "watts" | "tempF" | "tempC";
@@ -142,6 +175,7 @@ export interface ActiveRoast {
   beanDesc?: string;
   greenWeight: number;
   batch: number;
+  label?: string;
   ghost: Ghost | null;
   device: DevSnap;
   deviceName: string;
@@ -179,6 +213,11 @@ export interface Profile {
   roastery: string;
   avatar: string | null; // data URL, resized on import — stays on device
   since: number | null; // journal start date
+  /** Your bag: two of BAG_COLORS and one of BAG_PATTERNS. */
+  bagColor?: string;
+  /** The tin-tie and the pattern's second tone. */
+  bagColor2?: string;
+  bagPattern?: string;
 }
 
 export interface Settings {

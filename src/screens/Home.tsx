@@ -1,20 +1,72 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ClayObject } from "../components/ClayObject";
+import { CoffeeBag } from "../components/CoffeeBag";
 import { JotsMark } from "../components/JotsMark";
+import { MiniViz } from "../components/MiniViz";
 import { Stamp } from "../components/Stamp";
 import { S } from "../components/ui";
 import { fmt, lossPct, originStamps, stampify } from "../lib/calc";
 import { C, GROT, LEVELS, MONO } from "../lib/constants";
+import { bagArtFor } from "../lib/bagArt";
+import { buildInsights, dealInsights } from "../lib/insights";
 import { buildPopper } from "../lib/models/popper";
 import { storageEstimate } from "../db";
 import { useStore } from "../store";
 
 const WEEK = 7 * 24 * 3600 * 1000;
 
+// Trading-card proportions — 2.5 × 3.5 inches is 1:1.4, and the deck only
+// reads as something you're holding if it keeps that shape. Fixed in px so
+// the snap maths has something concrete to round against.
+const CARD_W = 268;
+const CARD_H = 375;
+// Roughly how tall the chart in a card's art window comes out. Only a hint
+// to MiniViz about how much detail is worth drawing — the window itself is
+// what sets the size, so these don't need to be exact.
+const ART_H = 150;
+/** The chart on the roast card, which gives most of its height to the bag. */
+const ROAST_ART_H = 62;
+const CARD_GAP = 14;
+const CARD_STEP = CARD_W + CARD_GAP;
+
 export function Home() {
   const store = useStore();
   const { st, set, exportJournal, importJournal, savedAt } = store;
   const [dbSize, setDbSize] = useState("—");
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [filterBean, setFilterBean] = useState<string | null>(null);
+  // minimum stars, 0 = any
+  const [filterRating, setFilterRating] = useState(0);
+  const [filterLevel, setFilterLevel] = useState<string | null>(null);
+  // which card in the analytics flip-strip is currently centered
+  const [activeCard, setActiveCard] = useState(0);
+  const stripRef = useRef<HTMLDivElement>(null);
+  // side padding that centers the first/last card — measured off the strip's
+  // own rendered width rather than a CSS percentage, since percentage padding
+  // resolves against the containing block, not this element's own (negative-
+  // margin-expanded) box, and the two aren't the same width here
+  const [stripPad, setStripPad] = useState(16);
+  const stripHomed = useRef(false);
+  // Before paint, not after: mandatory snapping acts on whatever padding is in
+  // place at first layout, and with the default 16 the first card's centred
+  // position sits at a negative scroll it can't reach — so the strip snaps to
+  // the second card and stays there. Measure, then park it on the first card
+  // once, leaving later resizes to keep whatever card you were reading.
+  useLayoutEffect(() => {
+    const el = stripRef.current;
+    if (!el) return;
+    const measure = () => {
+      setStripPad(Math.max(16, (el.clientWidth - CARD_W) / 2));
+      if (!stripHomed.current) {
+        stripHomed.current = true;
+        el.scrollLeft = 0;
+      }
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   useEffect(() => {
     void storageEstimate().then(setDbSize);
@@ -24,48 +76,23 @@ export function Home() {
   const a = st.active;
   const stamps = originStamps(roasts);
   const total = roasts.length;
-  const avgDur = total ? Math.round(roasts.reduce((x, r) => x + (r.durationSec || 0), 0) / total) : 0;
-  const totalBeans = roasts.reduce((x, r) => x + (r.greenWeight || 0), 0);
-  const losses = roasts.map(lossPct).filter((x): x is number => x != null);
-  const avgLoss = losses.length ? losses.reduce((x, y) => x + y, 0) / losses.length : null;
-  const evens = roasts.filter((r) => r.evenness).map((r) => r.evenness!);
-  const avgEven = evens.length ? evens.reduce((x, y) => x + y, 0) / evens.length : null;
   const bc: Record<string, number> = {};
   roasts.forEach((r) => {
     if (r.beanName) bc[r.beanName] = (bc[r.beanName] || 0) + 1;
   });
-  const popular = Object.entries(bc).sort((x, y) => y[1] - x[1])[0];
 
-  const statCards: { l: string; v: string; s: string; ff: string; fs: number }[] = [
-    { l: "Roasts", v: String(total), s: "all time", ff: MONO, fs: 22 },
-    { l: "Avg time", v: avgDur ? fmt(avgDur) : "—", s: "per roast", ff: MONO, fs: 22 },
-    {
-      l: "Green beans",
-      v: totalBeans >= 1000 ? (totalBeans / 1000).toFixed(2) + " kg" : Math.round(totalBeans) + " g",
-      s: "all roasts",
-      ff: MONO,
-      fs: 22,
-    },
-    {
-      l: "Popular bean",
-      v: popular ? popular[0] : "—",
-      s: popular ? "×" + popular[1] + " roasted" : "most roasted",
-      ff: GROT,
-      fs: 15,
-    },
-    { l: "Avg loss", v: avgLoss != null ? avgLoss.toFixed(1) + "%" : "—", s: "green → roasted", ff: MONO, fs: 22 },
-    { l: "Avg evenness", v: avgEven != null ? avgEven.toFixed(1) : "—", s: "out of 5", ff: MONO, fs: 22 },
-    { l: "Countries", v: String(stamps.length), s: "in passport", ff: MONO, fs: 22 },
-  ];
-  const rated = roasts.filter((r) => r.rating).map((r) => r.rating!);
-  if (rated.length)
-    statCards.splice(6, 0, {
-      l: "Avg rating",
-      v: (rated.reduce((x, y) => x + y, 0) / rated.length).toFixed(1) + "★",
-      s: "roast performance",
-      ff: MONO,
-      fs: 22,
-    });
+  // The deck: every snapshot the data supports, then the hand dealt from it.
+  // Re-deals itself every second roast, so what's on the front page keeps
+  // turning up something you haven't been staring at.
+  const pool = useMemo(() => buildInsights(roasts, st.beans), [roasts, st.beans]);
+  const deck = useMemo(() => dealInsights(pool, total), [pool, total]);
+
+  /** The printed bag for a card that's about one roast, if it is. */
+  const bagFor = (id?: string) => {
+    if (!id) return null;
+    const r = roasts.find((x) => x.id === id);
+    return r ? bagArtFor(st.settings.profile, r) : null;
+  };
 
   const teaserStamps = stamps.length
     // Overlap only slightly — the inked rings collide into mush past about -8.
@@ -73,9 +100,29 @@ export function Home() {
     : [stampify({ origin: "Ethiopia" }, 0, 54, true, 0, 0)];
 
   const q = st.q.trim().toLowerCase();
-  const filtered = roasts.filter(
-    (r) => !q || (r.beanName + " " + (r.origin || "") + " " + (r.roastLevel || "")).toLowerCase().includes(q),
-  );
+  const filtered = roasts.filter((r) => {
+    if (filterBean && r.beanName !== filterBean) return false;
+    if (filterRating && (r.rating || 0) < filterRating) return false;
+    if (filterLevel && r.roastLevel !== filterLevel) return false;
+    if (!q) return true;
+    // "14" or "b14" finds batch 14 — the thing you're actually searching for
+    // half the time, which plain bean/origin/level text never used to catch.
+    const hay = (
+      r.beanName +
+      " " +
+      (r.origin || "") +
+      " " +
+      (r.roastLevel || "") +
+      " " +
+      (r.label || "") +
+      " b" +
+      (r.batch || 1)
+    ).toLowerCase();
+    return hay.includes(q);
+  });
+  const activeFilterCount = (filterBean ? 1 : 0) + (filterRating ? 1 : 0) + (filterLevel ? 1 : 0);
+  const filterBeanOptions = Object.keys(bc).sort((x, y) => bc[y] - bc[x]);
+  const filterLevelOptions = LEVELS.filter((L) => roasts.some((r) => r.roastLevel === L.name));
 
   // weekly backup nudge: roasted in the last week, but no export for 7+ days
   const lastRoast = roasts[0]?.finishedAt || roasts[0]?.createdAt || 0;
@@ -231,8 +278,10 @@ export function Home() {
             setupOrigin: "",
             setupProcess: "",
             setupDesc: "",
+            setupFlavors: {},
             setupGreen: "",
             setupBatch: null,
+            setupLabel: "",
           })
         }
         className="pressY"
@@ -366,51 +415,255 @@ export function Home() {
         </span>
       </button>
       <div
+        ref={stripRef}
         className="noScrollbar"
+        onScroll={() => {
+          const el = stripRef.current;
+          if (!el) return;
+          const idx = Math.round(el.scrollLeft / CARD_STEP);
+          setActiveCard(Math.max(0, Math.min(deck.length - 1, idx)));
+        }}
         style={{
           display: "flex",
-          gap: 10,
+          gap: CARD_GAP,
           overflowX: "auto",
-          paddingBottom: 4,
+          scrollSnapType: "x mandatory",
+          paddingTop: 12,
+          paddingBottom: 14,
           margin: "0 -16px",
-          paddingLeft: 16,
-          paddingRight: 16,
+          paddingLeft: stripPad,
+          paddingRight: stripPad,
+          // the cards turn in real space rather than just scaling — what makes
+          // the one in front read as held rather than drawn
+          perspective: 900,
         }}
       >
-        {statCards.map((c, i) => (
-          <div
-            key={c.l}
-            onClick={() => set({ screen: "analytics" })}
-            className="press cjIn"
-            style={{
-              animationDelay: `${Math.min(i, 6) * 45}ms`,
-              flex: "0 0 auto",
-              minWidth: 116,
-              background: C.card,
-              border: `1px solid ${C.hair}`,
-              borderRadius: 14,
-              padding: "12px 14px",
-              cursor: "pointer",
-            }}
-          >
+        {deck.map((c, i) => {
+          const active = i === activeCard;
+          const side = i < activeCard ? 1 : -1;
+          const bag = bagFor(c.roastId);
+          return (
             <div
+              key={c.id}
+              onClick={() =>
+                c.roastId
+                  ? set({ detailId: c.roastId, compareId: null, screen: "detail" })
+                  : set({ screen: "analytics" })
+              }
+              className="press cjIn"
               style={{
-                fontSize: 10,
-                textTransform: "uppercase",
-                letterSpacing: "0.1em",
-                color: C.muted,
-                fontWeight: 600,
-                marginBottom: 6,
-                whiteSpace: "nowrap",
+                animationDelay: `${Math.min(i, 6) * 45}ms`,
+                flex: "0 0 auto",
+                width: CARD_W,
+                scrollSnapAlign: "center",
+                cursor: "pointer",
               }}
             >
-              {c.l}
+              <div
+                style={{
+                  background: "#DAD3C3",
+                  borderRadius: 18,
+                  padding: 9,
+                  height: CARD_H,
+                  display: "flex",
+                  flexDirection: "column",
+                  transform: active ? "rotateY(0deg) scale(1)" : `rotateY(${side * 13}deg) scale(0.93)`,
+                  opacity: active ? 1 : 0.72,
+                  // a contact shadow under the card, not a glow around it
+                  boxShadow: active
+                    ? "0 1px 0 rgba(255,255,255,0.65) inset, 0 10px 20px -6px rgba(36,29,22,0.3), 0 2px 5px rgba(36,29,22,0.16)"
+                    : "0 4px 10px -4px rgba(36,29,22,0.2)",
+                  transition:
+                    "transform 260ms cubic-bezier(0.22, 0.61, 0.36, 1), opacity 260ms, box-shadow 260ms",
+                }}
+              >
+                {/* the printed face, inset from the card edge like a real one */}
+                <div
+                  style={{
+                    flex: 1,
+                    minHeight: 0,
+                    display: "flex",
+                    flexDirection: "column",
+                    background: C.paperLight,
+                    border: `1px solid ${C.hair}`,
+                    borderRadius: 11,
+                    padding: "11px 12px 12px",
+                  }}
+                >
+                  <div
+                    style={{
+                      fontSize: 9.5,
+                      textTransform: "uppercase",
+                      letterSpacing: "0.12em",
+                      color: C.muted,
+                      fontWeight: 700,
+                      whiteSpace: "nowrap",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                    }}
+                  >
+                    {c.label}
+                  </div>
+                  <div
+                    style={{
+                      fontSize: c.mono ? 30 : 17,
+                      fontWeight: 700,
+                      letterSpacing: "-0.02em",
+                      fontFamily: c.mono ? MONO : GROT,
+                      lineHeight: 1.1,
+                      marginTop: 3,
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {c.value}
+                  </div>
+
+                  {/* On the card about one roast, the bag is the picture — it
+                      takes the room the chart takes everywhere else, standing
+                      on the card face rather than boxed in a window, with
+                      that batch on its sticker.
+
+                      A drag turns it instead of flicking the deck along: the
+                      strip can't steal the gesture, which is the point of it
+                      being here rather than being a picture of a bag. */}
+                  {bag ? (
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      style={{ flex: 1, minHeight: 80, marginTop: 4 }}
+                    >
+                      <CoffeeBag
+                        art={bag}
+                        height="100%"
+                        reach={1.2}
+                        face="back"
+                        label="Your coffee bag with this batch on the label — drag to turn it over"
+                        onTap={() => set({ detailId: c.roastId!, compareId: null, screen: "detail" })}
+                      />
+                    </div>
+                  ) : null}
+
+                  {/* art window — the main picture on most cards, a strip
+                      under the bag on the one that has one */}
+                  <div
+                    style={{
+                      marginTop: bag ? 8 : 10,
+                      // The chart inside measures itself against this window,
+                      // so the window has to have a height of its own to
+                      // measure. On most cards flex:1 supplies one; on the
+                      // roast card, where the bag takes the slack instead,
+                      // it has to be stated — leave it to the content and
+                      // the two size off each other into nothing.
+                      flex: bag ? `0 0 ${ROAST_ART_H + 22}px` : 1,
+                      minHeight: 0,
+                      flexShrink: 0,
+                      display: "flex",
+                      // Stretch, not centre: the chart inside sizes itself to
+                      // this window, so centring it would hand it a height of
+                      // nothing to measure against.
+                      alignItems: "stretch",
+                      background: C.field,
+                      border: `1px solid ${C.hair}`,
+                      borderRadius: 8,
+                      padding: "10px 9px",
+                    }}
+                  >
+                    {/* remounting on the active card replays its entrance motion */}
+                    <MiniViz
+                      key={c.id + (active ? "-live" : "")}
+                      mini={c.mini}
+                      live={active}
+                      h={bag ? ROAST_ART_H : ART_H}
+                      detail={bag ? true : undefined}
+                    />
+                  </div>
+
+                  {/* the stat line */}
+                  {c.stats.length ? (
+                    <div
+                      style={{
+                        display: "flex",
+                        gap: 6,
+                        marginTop: 9,
+                        paddingTop: 8,
+                        borderTop: `1px solid ${C.hair}`,
+                        flexShrink: 0,
+                      }}
+                    >
+                      {c.stats.map((s) => (
+                        <div key={s.k} style={{ flex: 1, minWidth: 0 }}>
+                          <div
+                            style={{
+                              fontSize: 8,
+                              textTransform: "uppercase",
+                              letterSpacing: "0.07em",
+                              color: C.faint,
+                              fontWeight: 700,
+                              whiteSpace: "nowrap",
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                            }}
+                          >
+                            {s.k}
+                          </div>
+                          <div
+                            style={{
+                              fontFamily: MONO,
+                              fontSize: 12,
+                              fontWeight: 700,
+                              marginTop: 1,
+                              whiteSpace: "nowrap",
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                            }}
+                          >
+                            {s.v}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+
+                  {/* flavour text, the way a card carries it */}
+                  <div
+                    style={{
+                      fontSize: 11,
+                      color: C.muted,
+                      marginTop: 9,
+                      lineHeight: 1.35,
+                      // Never squeezed: the bag above takes the slack, and a
+                      // clamped line losing its descenders reads as a bug.
+                      flexShrink: 0,
+                      display: "-webkit-box",
+                      // Two on the roast card: the bag above it has taken the
+                      // room a third line would need, and its sentence is a
+                      // bean name and a date rather than a finding.
+                      WebkitLineClamp: bag ? 2 : 3,
+                      WebkitBoxOrient: "vertical",
+                      overflow: "hidden",
+                    }}
+                  >
+                    {c.note}
+                  </div>
+                </div>
+              </div>
             </div>
-            <div style={{ fontSize: c.fs, fontWeight: 700, letterSpacing: "-0.02em", fontFamily: c.ff, whiteSpace: "nowrap" }}>
-              {c.v}
-            </div>
-            <div style={{ fontSize: 11, color: C.muted, marginTop: 2, whiteSpace: "nowrap" }}>{c.s}</div>
-          </div>
+          );
+        })}
+      </div>
+      <div style={{ display: "flex", justifyContent: "center", gap: 5, marginBottom: 6 }}>
+        {deck.map((c, i) => (
+          <div
+            key={c.id}
+            style={{
+              width: i === activeCard ? 14 : 5,
+              height: 5,
+              borderRadius: 3,
+              background: i === activeCard ? C.olive : C.hair,
+              transition: "all 220ms cubic-bezier(0.22, 0.61, 0.36, 1)",
+            }}
+          />
         ))}
       </div>
 
@@ -534,17 +787,196 @@ export function Home() {
 
       {/* roast log */}
       <div style={{ ...S.sectionLabel, margin: "22px 0 10px" }}>Roast log</div>
-      <input
-        value={st.q}
-        onChange={(e) => set({ q: e.target.value })}
-        placeholder="Search your roasts…"
-        style={{ ...S.input, marginBottom: 12 }}
-      />
+      <div style={{ display: "flex", gap: 8, marginBottom: filtersOpen ? 10 : 12 }}>
+        <input
+          value={st.q}
+          onChange={(e) => set({ q: e.target.value })}
+          placeholder="Search your roasts, or a batch number…"
+          style={{ ...S.input, flex: 1, minWidth: 0 }}
+        />
+        {roasts.length > 3 ? (
+          <button
+            onClick={() => setFiltersOpen((v) => !v)}
+            className="pressS"
+            style={{
+              flexShrink: 0,
+              padding: "0 14px",
+              borderRadius: 11,
+              border: `1px solid ${activeFilterCount || filtersOpen ? C.olive : C.hair}`,
+              background: activeFilterCount ? C.olive : filtersOpen ? "#DDE3CC" : C.field,
+              color: activeFilterCount ? C.cream : C.ink,
+              fontSize: 13,
+              fontWeight: 600,
+              cursor: "pointer",
+              fontFamily: "inherit",
+              whiteSpace: "nowrap",
+            }}
+          >
+            Filters{activeFilterCount ? ` (${activeFilterCount})` : ""}
+          </button>
+        ) : null}
+      </div>
+
+      {filtersOpen ? (
+        <div style={{ ...S.card, marginBottom: 12, display: "flex", flexDirection: "column", gap: 12 }}>
+          <div>
+            <div style={{ ...S.mono9, marginBottom: 7 }}>BEAN</div>
+            <div className="noScrollbar" style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 2 }}>
+              <button
+                onClick={() => setFilterBean(null)}
+                style={{
+                  flexShrink: 0,
+                  padding: "6px 11px",
+                  borderRadius: 999,
+                  border: `1px solid ${!filterBean ? C.olive : C.hair}`,
+                  background: !filterBean ? C.olive : C.field,
+                  color: !filterBean ? C.cream : C.ink,
+                  fontSize: 12,
+                  cursor: "pointer",
+                  fontFamily: "inherit",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Any
+              </button>
+              {filterBeanOptions.map((name) => {
+                const on = filterBean === name;
+                return (
+                  <button
+                    key={name}
+                    onClick={() => setFilterBean(on ? null : name)}
+                    style={{
+                      flexShrink: 0,
+                      padding: "6px 11px",
+                      borderRadius: 999,
+                      border: `1px solid ${on ? C.olive : C.hair}`,
+                      background: on ? C.olive : C.field,
+                      color: on ? C.cream : C.ink,
+                      fontSize: 12,
+                      cursor: "pointer",
+                      fontFamily: "inherit",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {name} <span style={{ opacity: 0.6 }}>×{bc[name]}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div>
+            <div style={{ ...S.mono9, marginBottom: 7 }}>RATING, AT LEAST</div>
+            <div style={{ display: "flex", gap: 6 }}>
+              {[0, 3, 4, 5].map((n) => {
+                const on = filterRating === n;
+                return (
+                  <button
+                    key={n}
+                    onClick={() => setFilterRating(n)}
+                    style={{
+                      flex: 1,
+                      padding: "7px 4px",
+                      borderRadius: 999,
+                      border: `1px solid ${on ? C.olive : C.hair}`,
+                      background: on ? C.olive : C.field,
+                      color: on ? C.cream : C.ink,
+                      fontSize: 12,
+                      fontWeight: 600,
+                      cursor: "pointer",
+                      fontFamily: "inherit",
+                    }}
+                  >
+                    {n === 0 ? "Any" : n + "★+"}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {filterLevelOptions.length > 1 ? (
+            <div>
+              <div style={{ ...S.mono9, marginBottom: 7 }}>ROAST LEVEL</div>
+              <div className="noScrollbar" style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 2 }}>
+                <button
+                  onClick={() => setFilterLevel(null)}
+                  style={{
+                    flexShrink: 0,
+                    padding: "6px 11px",
+                    borderRadius: 999,
+                    border: `1px solid ${!filterLevel ? C.olive : C.hair}`,
+                    background: !filterLevel ? C.olive : C.field,
+                    color: !filterLevel ? C.cream : C.ink,
+                    fontSize: 12,
+                    cursor: "pointer",
+                    fontFamily: "inherit",
+                  }}
+                >
+                  Any
+                </button>
+                {filterLevelOptions.map((L) => {
+                  const on = filterLevel === L.name;
+                  return (
+                    <button
+                      key={L.name}
+                      onClick={() => setFilterLevel(on ? null : L.name)}
+                      style={{
+                        flexShrink: 0,
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 6,
+                        padding: "6px 11px",
+                        borderRadius: 999,
+                        border: `1px solid ${on ? L.c : C.hair}`,
+                        background: on ? L.c : C.field,
+                        color: on ? (L.light ? C.ink : C.cream) : C.ink,
+                        fontSize: 12,
+                        cursor: "pointer",
+                        fontFamily: "inherit",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {L.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+
+          {activeFilterCount ? (
+            <button
+              onClick={() => {
+                setFilterBean(null);
+                setFilterRating(0);
+                setFilterLevel(null);
+              }}
+              style={{
+                alignSelf: "flex-start",
+                border: "none",
+                background: "none",
+                color: C.rust,
+                fontSize: 12,
+                fontWeight: 600,
+                textDecoration: "underline",
+                cursor: "pointer",
+                fontFamily: "inherit",
+                padding: 2,
+              }}
+            >
+              clear filters
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
       {filtered.length === 0 ? (
         <div style={{ ...S.card, fontSize: 13, color: C.muted }}>
           {roasts.length === 0
             ? "No roasts yet. Tap Start new roast to log your first one."
-            : `No roasts match “${st.q}”.`}
+            : activeFilterCount && !q
+              ? "No roasts match these filters."
+              : `No roasts match “${st.q}”.`}
         </div>
       ) : null}
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -584,7 +1016,28 @@ export function Home() {
                   B{r.batch || 1}
                 </span>
                 <span style={{ minWidth: 0 }}>
-                  <span style={{ display: "block", fontWeight: 600, fontSize: 15 }}>{r.beanName}</span>
+                  <span style={{ display: "block", fontWeight: 600, fontSize: 15 }}>
+                    {r.beanName}
+                    {r.label ? (
+                      <span
+                        style={{
+                          display: "inline-block",
+                          marginLeft: 7,
+                          verticalAlign: "middle",
+                          fontFamily: MONO,
+                          fontSize: 10,
+                          fontWeight: 700,
+                          letterSpacing: "0.03em",
+                          color: C.rust,
+                          background: C.rust + "1F",
+                          borderRadius: 999,
+                          padding: "2px 8px",
+                        }}
+                      >
+                        {r.label}
+                      </span>
+                    ) : null}
+                  </span>
                   <span style={{ display: "block", fontSize: 12, color: C.muted, fontFamily: MONO, marginTop: 2 }}>
                     {new Date(r.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric" }) +
                       (r.durationSec ? " · " + fmt(r.durationSec) : "") +
