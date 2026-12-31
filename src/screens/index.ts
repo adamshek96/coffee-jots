@@ -11,7 +11,7 @@ import { Brews } from "./Brews";
 import { DeviceSetup } from "./DeviceSetup";
 import { FinishRoast } from "./FinishRoast";
 import { Home } from "./Home";
-import { Learn } from "./Learn";
+import { Insights as Learn } from "../concepts/Insights";
 import { LiveRoast } from "./LiveRoast";
 import { NewRoast } from "./NewRoast";
 import { Onboarding } from "./Onboarding";
