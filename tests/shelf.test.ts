@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { beanScores } from "../src/lib/findings";
 import { bagOf, beanCard, counter, NO_FILTER, organise, restNeeded } from "../src/lib/shelf";
 import type { Bean, Brew, Roast } from "../src/types";
 import { roast } from "./sample";
@@ -55,11 +54,5 @@ describe("the bean library", () => {
     expect(names({ origin: "Ethiopia" })).toEqual(["Ardi"]);
     expect(names({ q: "costa" })).toEqual(["Mango"]);
     expect(cards[1]).toMatchObject({ best: { id: "r2" }, rating: 4.5 });
-  });
-});
-
-describe("your beans", () => {
-  it("ranks beans by rating", () => {
-    expect(beanScores([made("r1", 1, { beanName: "A", rating: 3 }), made("r2", 1, { beanName: "B", rating: 5 }), made("r3", 1)]).map((b) => b.name)).toEqual(["B", "A"]);
   });
 });

@@ -1,4 +1,5 @@
 import { brewsOf, isSteeping, newBrew, steepStatus } from "../lib/brew";
+import { nextPage } from "../lib/book";
 import { PLACES, placeOf, waiting } from "../lib/nav";
 import type { Waiting } from "../lib/nav";
 import { counter } from "../lib/shelf";
@@ -49,7 +50,7 @@ export function PlaceDial() {
     if (st.screen === "bags") return brew((out.find((b) => b.r.id === st.bagId) || out[0])?.r.id);
     const w = waits.find((x) => x.place === place);
     if (w) return [w.cta, () => go(w)];
-    if (st.screen === "learn") return ["Charts", () => set({ screen: "analytics" })];
+    if (st.screen === "learn" && st.roasts.length) return ["Flip", () => set({ page: nextPage(st.page) })];
     if (st.screen === "brews") return brew(out[0]?.r.id);
     return roast;
   };

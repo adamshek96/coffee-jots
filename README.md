@@ -94,7 +94,9 @@ src/
     constants.ts      palette, milestones, flavor families, levels, devices
     brew.ts           brewers, ratio, water units, steep, cup ratings
     shelf.ts          which bags to brew next, and the bean library
-    findings.ts       your beans by how their roasts scored
+    book.ts           the pages of the Insights passport
+    curves.ts         roast curves as numbers: typical run, closest match
+    progress.ts       months, trends, milestones and findings
     calc.ts           curve/wheel/stamp geometry, formatting
     journal.ts        backup file reader and writer (reads v1 and v2)
     metrics.ts        per-roast numbers: phases, development, loss, watts

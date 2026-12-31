@@ -18,6 +18,7 @@ import {
 } from "./db";
 import { FANS, METRICS, MS } from "./lib/constants";
 import { buildExport, readExport } from "./lib/journal";
+import type { CurveView, PageName } from "./lib/book";
 import { NO_FILTER } from "./lib/shelf";
 import type { BeanFilter } from "./lib/shelf";
 import { haptic, setHapticsEnabled } from "./lib/haptics";
@@ -74,6 +75,10 @@ export interface AppState extends NavState {
   /** Which bags are lined up on the counter, and the one picked up. */
   counter: "out" | "brewed" | "gifted";
   bagId: string | null;
+  /** The page the passport is open at. */
+  page: PageName;
+  /** What the Curves page is showing. */
+  curves: CurveView;
   /** What the roaster is set up for: null means whatever you'd most likely roast. */
   hopperBean: string | null;
   hopperGreen: string | null;
@@ -162,6 +167,8 @@ const initialState: AppState = {
   beanOpen: null,
   counter: "out",
   bagId: null,
+  page: "Now",
+  curves: { mode: "typical", bean: null, picked: [] },
   hopperBean: null,
   hopperGreen: null,
   hopperFollow: null,
