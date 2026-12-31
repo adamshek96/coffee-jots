@@ -1,5 +1,5 @@
 import { FAMILIES, KEYS, SHADES } from "./constants";
-import type { EventMap, HeatMark, MilestoneKey, Roast } from "../types";
+import type { Device, EventMap, HeatMark, MilestoneKey, Roast } from "../types";
 
 /** 65 -> "1:05" */
 export function fmt(s: number): string {
@@ -444,4 +444,20 @@ export function stackedCurves(roasts: Roast[], alignFc: boolean): StackedGeom | 
     originPct: X(0).toFixed(2),
     skipped,
   };
+}
+
+export interface DialReading {
+  at: number;
+  /** 0–1 across the device's dial. */
+  frac: number;
+  when: "FIRST CRACK" | "CHARGE";
+}
+
+/** Where the heat sat at the moment that decided the roast; null if no dial was logged. */
+export function dialReading(r: Roast, devices: Device[]): DialReading | null {
+  const ev = r.events || {};
+  const at = ev.fc?.dial ?? ev.charge?.dial ?? null;
+  if (at == null) return null;
+  const max = devices.find((d) => d.name === r.deviceName)?.heatMax || 7;
+  return { at, frac: at / Math.max(1, max), when: ev.fc?.dial != null ? "FIRST CRACK" : "CHARGE" };
 }
