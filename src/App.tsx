@@ -56,6 +56,8 @@ export function App() {
   let screen: Screen = st.screen;
   if ((screen === "live" || screen === "post") && !st.active) screen = "home";
 
+  if (screen === "brewEdit" && !st.brewDraft) screen = "brews";
+
   const Cmp = SCREENS[screen] || SCREENS.home;
   const Home = SCREENS.home;
   const Detail = SCREENS.detail;

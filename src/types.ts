@@ -79,7 +79,7 @@ export interface BlendRecipe {
 export interface TastingNote {
   id: string; // "t" + creation ms
   createdAt: number;
-  restDays: number; // computed from the roast's finishedAt
+  restDays?: number; // from the roast's finishedAt; absent if that roast was deleted
   source: "voice" | "typed";
   text: string;
   flavors?: Record<string, number>; // same families as Bean.flavors

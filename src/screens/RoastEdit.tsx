@@ -1,6 +1,7 @@
 import { EditableWheel } from "../components/FlavorWheel";
 import { Chip, DangerAction, S, ScreenHeader } from "../components/ui";
 import { fmt } from "../lib/calc";
+import { brewsOf } from "../lib/brew";
 import { C, EVEN_CAPTIONS, EVEN_DOTS, LEVELS, MONO } from "../lib/constants";
 import { useStore } from "../store";
 import type { Roast } from "../types";
@@ -308,7 +309,7 @@ export function RoastEdit() {
 
       <DangerAction
         label="Delete this roast"
-        message={`Delete batch ${dr.batch || 1} of ${dr.beanName}? This removes the roast and its curve from your journal for good.`}
+        message={`Delete batch ${dr.batch || 1} of ${dr.beanName}? This removes the roast and its curve from your journal for good.${brewsOf(st.brews, dr.id).length ? " The brews made from it are kept." : ""}`}
         confirmLabel="Delete roast"
         onConfirm={deleteRoastDraft}
       />

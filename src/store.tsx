@@ -3,12 +3,14 @@ import type { ReactNode } from "react";
 import {
   DEFAULT_SETTINGS,
   deleteBean as dbDeleteBean,
+  deleteBrew as dbDeleteBrew,
   deleteRoast as dbDeleteRoast,
   deleteDevice as dbDeleteDevice,
   loadAll,
   replaceJournal,
   saveActive,
   saveBean,
+  saveBrew as dbSaveBrew,
   saveDevice,
   saveRoast,
   saveRoasts,
@@ -49,7 +51,10 @@ export type Screen =
   | "profile"
   | "beans"
   | "bean"
-  | "roastEdit";
+  | "roastEdit"
+  | "brews"
+  | "brew"
+  | "brewEdit";
 
 export interface AppState {
   loaded: boolean;
@@ -68,6 +73,10 @@ export interface AppState {
   draft: Device | null;
   beanDraft: Bean | null;
   roastDraft: Roast | null;
+  brewDraft: Brew | null;
+  brewId: string | null;
+  /** Where a brew's back button goes: the list, Home, or the roast it was opened from. */
+  brewBack: Screen;
   pendingImport: ImportedJournal | null;
   ghostOn: boolean;
   compareId: string | null;
@@ -138,6 +147,9 @@ const initialState: AppState = {
   draft: null,
   beanDraft: null,
   roastDraft: null,
+  brewDraft: null,
+  brewId: null,
+  brewBack: "brews",
   pendingImport: null,
   ghostOn: true,
   compareId: null,
@@ -189,6 +201,9 @@ export interface Store {
   deleteBeanDraft: () => void;
   saveRoastDraft: () => void;
   deleteRoastDraft: () => void;
+  /** Add a brew or replace the one with its id. */
+  saveBrew: (b: Brew, toast: string) => void;
+  deleteBrew: (id: string) => void;
   setBeanFlavors: (beanId: string, flavors: Record<string, number>) => void;
   useDevice: (id: string) => void;
   toggleWishlist: (origin: string) => void;
@@ -705,6 +720,26 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     flash("Roast deleted");
   }, [set, touch, flash, persistSettings]);
 
+  const saveBrew = useCallback(
+    (b: Brew, toast: string) => {
+      const s = ref.current;
+      const brews = s.brews.some((x) => x.id === b.id) ? s.brews.map((x) => (x.id === b.id ? b : x)) : [b, ...s.brews];
+      set({ brews });
+      void dbSaveBrew(b).then(touch);
+      flash(toast);
+    },
+    [set, touch, flash],
+  );
+
+  const deleteBrew = useCallback(
+    (id: string) => {
+      set({ brews: ref.current.brews.filter((x) => x.id !== id) });
+      void dbDeleteBrew(id).then(touch);
+      flash("Brew deleted");
+    },
+    [set, touch, flash],
+  );
+
   /** Set a bean's tasting profile directly (used from the roast editor). */
   const setBeanFlavors = useCallback(
     (beanId: string, flavors: Record<string, number>) => {
@@ -981,6 +1016,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       deleteBeanDraft,
       saveRoastDraft,
       deleteRoastDraft,
+      saveBrew,
+      deleteBrew,
       setBeanFlavors,
       useDevice,
       toggleWishlist,
@@ -1024,6 +1061,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       deleteBeanDraft,
       saveRoastDraft,
       deleteRoastDraft,
+      saveBrew,
+      deleteBrew,
       setBeanFlavors,
       useDevice,
       toggleWishlist,

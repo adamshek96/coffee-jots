@@ -4,6 +4,9 @@ import { Analytics } from "./Analytics";
 import { BeanEdit } from "./BeanEdit";
 import { Beans } from "./Beans";
 import { Devices } from "./Devices";
+import { BrewDetail } from "./BrewDetail";
+import { BrewEdit } from "./BrewEdit";
+import { Brews } from "./Brews";
 import { DeviceSetup } from "./DeviceSetup";
 import { FinishRoast } from "./FinishRoast";
 import { Home } from "./Home";
@@ -36,4 +39,7 @@ export const SCREENS: Partial<Record<Screen, ComponentType>> = {
   beans: Beans,
   bean: BeanEdit,
   roastEdit: RoastEdit,
+  brews: Brews,
+  brew: BrewDetail,
+  brewEdit: BrewEdit,
 };

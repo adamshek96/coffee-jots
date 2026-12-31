@@ -200,6 +200,14 @@ export async function deleteDevice(id: string): Promise<void> {
   await db.devices.delete(id);
 }
 
+export async function saveBrew(b: Brew): Promise<void> {
+  await db.brews.put(toBrewRow(b));
+}
+
+export async function deleteBrew(id: string): Promise<void> {
+  await db.brews.delete(id);
+}
+
 export interface JournalTables {
   roasts: Roast[];
   beans: Bean[];
