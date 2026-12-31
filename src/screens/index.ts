@@ -2,11 +2,16 @@ import type { ComponentType } from "react";
 import type { Screen } from "../store";
 import { Analytics } from "./Analytics";
 import { BeanEdit } from "./BeanEdit";
+import { Bags } from "./Bags";
 import { Beans } from "./Beans";
 import { Devices } from "./Devices";
+import { BrewDetail } from "./BrewDetail";
+import { BrewEdit } from "./BrewEdit";
+import { Brews } from "./Brews";
 import { DeviceSetup } from "./DeviceSetup";
 import { FinishRoast } from "./FinishRoast";
 import { Home } from "./Home";
+import { Learn } from "./Learn";
 import { LiveRoast } from "./LiveRoast";
 import { NewRoast } from "./NewRoast";
 import { Onboarding } from "./Onboarding";
@@ -23,6 +28,8 @@ import { Share } from "./Share";
 export const SCREENS: Partial<Record<Screen, ComponentType>> = {
   onboard: Onboarding,
   home: Home,
+  bags: Bags,
+  learn: Learn,
   live: LiveRoast,
   post: FinishRoast,
   detail: RoastDetail,
@@ -36,4 +43,7 @@ export const SCREENS: Partial<Record<Screen, ComponentType>> = {
   beans: Beans,
   bean: BeanEdit,
   roastEdit: RoastEdit,
+  brews: Brews,
+  brew: BrewDetail,
+  brewEdit: BrewEdit,
 };

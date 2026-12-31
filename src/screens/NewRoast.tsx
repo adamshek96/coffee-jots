@@ -12,7 +12,7 @@ const SEARCH_AT = 5;
 
 export function NewRoast() {
   const store = useStore();
-  const { st, set, beginRoast, nextBatch } = store;
+  const { back, st, set, beginRoast, nextBatch } = store;
   const [beanSearch, setBeanSearch] = useState("");
 
   const picked = st.beans.find((b) => b.id === st.setupBeanId);
@@ -41,7 +41,7 @@ export function NewRoast() {
 
   return (
     <div>
-      <ScreenHeader title="New roast" onBack={() => set({ screen: "home" })} />
+      <ScreenHeader title="New roast" onBack={() => back()} />
 
       {/* roaster */}
       <div
@@ -425,7 +425,7 @@ export function NewRoast() {
       </div>
 
       <button
-        onClick={beginRoast}
+        onClick={() => beginRoast()}
         disabled={!canBegin}
         className="pressY"
         style={{ ...S.primaryBtn, marginTop: 14, opacity: canBegin ? 1 : 0.4, animation: "cjSlideUp 400ms cubic-bezier(0.22, 0.61, 0.36, 1)", animationDelay: "400ms" }}

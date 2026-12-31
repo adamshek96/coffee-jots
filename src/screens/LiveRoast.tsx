@@ -2,6 +2,7 @@ import { useEffect, useReducer, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { FLIP, FlipReadout } from "../components/FlipReadout";
 import { MilestoneSheet } from "../components/MilestoneSheet";
+import { Dial, TickLayer } from "../components/Dial";
 import { DangerAction, S } from "../components/ui";
 import { dialWatts, dirArrow, fmt, fmtSigned, heatMarksOf, ramp } from "../lib/calc";
 import { AROMAS, C, MONO, MS, PHASE, SHADES, SOUNDS } from "../lib/constants";
@@ -33,7 +34,7 @@ const PX_PER_STEP = 7;
 
 export function LiveRoast() {
   const store = useStore();
-  const { st, set, tap, patchA, addObservation, undoObservation, addHeatMark, undoHeatMark, discardActive } = store;
+  const { st, set, tap, patchA, addObservation, undoObservation, addHeatMark, undoHeatMark, turnHeat, undoTap, discardActive, back } = store;
   const a = st.active!;
   const [, tick] = useReducer((n: number) => n + 1, 0);
   const [typingWatts, setTypingWatts] = useState(false);
@@ -51,8 +52,17 @@ export function LiveRoast() {
   const loggedTimer = useRef<ReturnType<typeof setTimeout>>();
   useEffect(() => () => clearTimeout(loggedTimer.current), []);
 
+  /** What the knob just logged, and the chance to take it back. */
+  const [landed, setLanded] = useState<string | null>(null);
+  const landedTimer = useRef<ReturnType<typeof setTimeout>>();
+  useEffect(() => () => clearTimeout(landedTimer.current), []);
+
   const handleTap = (k: MilestoneKey) => {
+    if (ev[k] || isLocked(k)) return;
     tap(k);
+    setLanded(MS.find((m) => m.key === k)!.label);
+    clearTimeout(landedTimer.current);
+    landedTimer.current = setTimeout(() => setLanded(null), 6000);
     setJustLogged(k);
     clearTimeout(loggedTimer.current);
     loggedTimer.current = setTimeout(() => setJustLogged(null), 400);
@@ -147,9 +157,13 @@ export function LiveRoast() {
    * otherwise. Hidden once you're already on it, so the chip only ever appears
    * when there's something to change.
    */
-  const ghostW = refNext && refNext.dial === a.dial ? refNext.watts : null;
-  const learned = ghostW == null && D.axis === "watts" ? dialWatts(st.roasts, a.dial, a.deviceName) : null;
-  const suggestW = dropped ? null : (ghostW ?? learned?.watts ?? null);
+  const usualAt = (dial: number) => {
+    const ghostW = refNext && refNext.dial === dial ? refNext.watts : null;
+    const learned = ghostW == null && D.axis === "watts" ? dialWatts(st.roasts, dial, a.deviceName) : null;
+    return { ghostW, learned, watts: ghostW ?? learned?.watts ?? null };
+  };
+  const { ghostW, learned, watts: usual } = usualAt(a.dial);
+  const suggestW = dropped ? null : usual;
   const suggestLabel =
     ghostW != null ? `B${a.ghost?.batch} ran dial ${a.dial}` : learned ? `dial ${a.dial} usually reads` : "";
 
@@ -160,7 +174,20 @@ export function LiveRoast() {
     return !a.startedAt;
   };
   const nextKey = MS.find((m) => !ev[m.key] && !isLocked(m.key))?.key;
-  const nx = MS.find((m) => m.key === nextKey);
+
+  /**
+   * What a press of the knob logs: the next milestone after the furthest one
+   * so far. The two that plenty of roasts never reach stay on the rail only,
+   * so pressing through a normal roast can't claim a second crack.
+   */
+  const furthest = MS.reduce((n, m, i) => (ev[m.key] ? i : n), -1);
+  const pressMs = MS.slice(furthest + 1).find(
+    (m) => m.key !== "fcEnds" && m.key !== "sc" && !ev[m.key] && !isLocked(m.key),
+  );
+
+  /** The dial while it's being turned, before you let go and it's logged. */
+  const [turning, setTurning] = useState<number | null>(null);
+  const settle = useRef<number | null>(null);
 
   /**
    * The batch you're chasing, felt instead of read. When the clock reaches the
@@ -218,10 +245,10 @@ export function LiveRoast() {
   const clockLabel = dropped ? "Done" : cooling ? "Cooling" : a.status === "preheating" ? "Preheat" : a.startedAt ? "Total" : "Ready";
 
   return (
-    <div className={dropped ? undefined : "liveFill"} style={{ paddingBottom: 76 }}>
+    <div className={dropped ? undefined : "liveFill"} style={{ paddingBottom: 214 }}>
       {/* header */}
       <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 14 }}>
-        <button onClick={() => set({ screen: "home" })} style={{ ...S.backBtn, fontSize: 16 }}>
+        <button onClick={() => back()} aria-label="Leave the roast running" style={{ ...S.backBtn, fontSize: 16 }}>
           ✕
         </button>
         <div style={{ minWidth: 0 }}>
@@ -586,38 +613,23 @@ export function LiveRoast() {
                       Heat dial
                     </span>
                     <span style={{ fontFamily: MONO, fontSize: 12, fontWeight: 700, color: "#3A342B" }}>
-                      {a.dial} / {D.heatMax}
+                      {turning ?? a.dial} / {D.heatMax}
                     </span>
                   </div>
-                  <div style={{ display: "flex", gap: 7, alignItems: "center" }}>
-                    <button
-                      onClick={() => patchA({ dial: Math.max(1, a.dial - 1) })}
-                      className="pressS"
-                      style={{ ...clayBtn, width: 46, height: 48, fontSize: 18, flexShrink: 0 }}
-                    >
-                      −
-                    </button>
-                    <div style={{ flex: 1, display: "flex", gap: 4 }}>
-                      {RAMP.map((c, i) => (
-                        <div
-                          key={i}
-                          style={{
-                            flex: 1,
-                            height: 26,
-                            borderRadius: 5,
-                            border: "1px solid #A79E8C",
-                            background: i < a.dial ? c : "#DED7C8",
-                          }}
-                        />
-                      ))}
-                    </div>
-                    <button
-                      onClick={() => patchA({ dial: Math.min(D.heatMax, a.dial + 1) })}
-                      className="pressS"
-                      style={{ ...clayBtn, width: 46, height: 48, fontSize: 18, flexShrink: 0 }}
-                    >
-                      +
-                    </button>
+                  {/* Set with the knob below; this is the reading. */}
+                  <div style={{ display: "flex", gap: 4 }}>
+                    {RAMP.map((c, i) => (
+                      <div
+                        key={i}
+                        style={{
+                          flex: 1,
+                          height: 18,
+                          borderRadius: 5,
+                          border: "1px solid #A79E8C",
+                          background: i < (turning ?? a.dial) ? c : "#DED7C8",
+                        }}
+                      />
+                    ))}
                   </div>
                 </>
               ) : null}
@@ -783,67 +795,69 @@ export function LiveRoast() {
             if (e && gt != null && m.key !== "charge" && m.key !== "preheat") sub = delta(e.t - gt);
             else if (!e && gt != null && m.key !== "charge" && m.key !== "preheat") sub = "@" + fmt(gt);
             return (
-              <button
-                key={m.key}
-                onClick={() => handleTap(m.key)}
-                disabled={locked || !!e}
-                className="pressS"
-                style={{
-                  flex: 1,
-                  width: "100%",
-                  minHeight: 52,
-                  textAlign: "left",
-                  borderRadius: 12,
-                  border: `1.5px solid ${e ? "#B7C08C" : isNext ? C.rust : C.hair}`,
-                  background: e ? "#E3E7D0" : C.field,
-                  padding: "7px 9px",
-                  cursor: locked || e ? "default" : "pointer",
-                  fontFamily: "inherit",
-                  opacity: locked ? 0.4 : 1,
-                  animation: isNext
-                    ? "cjPulse 1.8s infinite"
-                    : justLogged === m.key
-                      ? "cjLogged 240ms cubic-bezier(0.34, 1.4, 0.5, 1)"
-                      : "none",
-                  display: "block",
-                }}
-              >
-                <span
+              <div key={m.key} style={{ flex: 1, display: "flex", position: "relative" }}>
+                <button
+                  onClick={() => handleTap(m.key)}
+                  disabled={locked || !!e}
+                  className="pressS"
                   style={{
+                    flex: 1,
+                    width: "100%",
+                    minHeight: 52,
+                    textAlign: "left",
+                    borderRadius: 12,
+                    border: `1.5px solid ${e ? "#B7C08C" : isNext ? C.rust : C.hair}`,
+                    background: e ? "#E3E7D0" : C.field,
+                    padding: "7px 9px",
+                    cursor: locked || e ? "default" : "pointer",
+                    fontFamily: "inherit",
+                    opacity: locked ? 0.4 : 1,
+                    animation: isNext
+                      ? "cjPulse 1.8s infinite"
+                      : justLogged === m.key
+                        ? "cjLogged 240ms cubic-bezier(0.34, 1.4, 0.5, 1)"
+                        : "none",
                     display: "block",
-                    fontSize: 9.5,
-                    textTransform: "uppercase",
-                    letterSpacing: "0.11em",
-                    color: C.muted,
-                    fontWeight: 700,
                   }}
                 >
-                  {m.label}
-                </span>
-                <span style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 4, marginTop: 2 }}>
                   <span
                     style={{
-                      fontFamily: MONO,
+                      display: "block",
+                      fontSize: 9.5,
+                      textTransform: "uppercase",
+                      letterSpacing: "0.11em",
+                      color: C.muted,
                       fontWeight: 700,
-                      fontSize: 15,
-                      color: e ? C.oliveDeep : isNext ? C.rust : C.muted,
                     }}
                   >
-                    {e ? fmtSigned(e.t) : isNext ? "TAP" : "—"}
+                    {m.label}
                   </span>
-                  {sub ? (
+                  <span style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 4, marginTop: 2 }}>
                     <span
                       style={{
                         fontFamily: MONO,
-                        fontSize: 9,
-                        color: e && gt != null ? (e.t - gt > 10 ? C.rust : C.olive) : C.muted,
+                        fontWeight: 700,
+                        fontSize: 15,
+                        color: e ? C.oliveDeep : isNext ? C.rust : C.muted,
                       }}
                     >
-                      {sub}
+                      {e ? fmtSigned(e.t) : isNext ? "TAP" : "—"}
                     </span>
-                  ) : null}
-                </span>
-              </button>
+                    {sub ? (
+                      <span
+                        style={{
+                          fontFamily: MONO,
+                          fontSize: 9,
+                          color: e && gt != null ? (e.t - gt > 10 ? C.rust : C.olive) : C.muted,
+                        }}
+                      >
+                        {sub}
+                      </span>
+                    ) : null}
+                  </span>
+                </button>
+                {locked || e ? null : <TickLayer onTap={() => handleTap(m.key)} />}
+              </div>
             );
           })}
         </div>
@@ -866,39 +880,41 @@ export function LiveRoast() {
               Heat log
             </span>
             <span style={{ fontFamily: MONO, fontSize: 10, color: C.muted }}>
-              {marks.length ? marks.length + " marked" : "mark it whenever you change it"}
+              {marks.length ? marks.length + " marked" : "turning the dial marks it for you"}
             </span>
           </div>
 
-          <button
-            onClick={addHeatMark}
-            className="pressY"
-            style={{
-              width: "100%",
-              marginTop: 9,
-              height: 52,
-              borderRadius: 12,
-              border: `1.5px solid ${C.olive}`,
-              background: C.olive,
-              color: C.cream,
-              fontFamily: MONO,
-              fontSize: 13,
-              fontWeight: 700,
-              letterSpacing: "0.06em",
-              cursor: "pointer",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 10,
-            }}
-          >
-            <span style={{ opacity: 0.7, fontSize: 11 }}>MARK</span>
-            {D.heatMax > 0 ? <span>DIAL {a.dial}</span> : null}
-            <span>
-              {a.watts}
-              {D.unit}
-            </span>
-          </button>
+          <div style={{ position: "relative", marginTop: 9 }}>
+            <button
+              onClick={addHeatMark}
+              className="pressY"
+              style={{
+                width: "100%",
+                height: 52,
+                borderRadius: 12,
+                border: `1.5px solid ${C.olive}`,
+                background: C.olive,
+                color: C.cream,
+                fontFamily: MONO,
+                fontSize: 13,
+                fontWeight: 700,
+                letterSpacing: "0.06em",
+                cursor: "pointer",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 10,
+              }}
+            >
+              <span style={{ opacity: 0.7, fontSize: 11 }}>MARK</span>
+              {D.heatMax > 0 ? <span>DIAL {a.dial}</span> : null}
+              <span>
+                {a.watts}
+                {D.unit}
+              </span>
+            </button>
+            <TickLayer onTap={addHeatMark} />
+          </div>
 
           {marks.length ? (
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginTop: 9 }}>
@@ -1089,27 +1105,9 @@ export function LiveRoast() {
         </div>
       ) : null}
 
-      {dropped ? (
-        <button
-          onClick={() =>
-            set({ screen: "post", postWeight: "", postLevel: "", postEven: 0, postNotes: "", postRating: 0, postTags: [] })
-          }
-          className="pressY"
-          style={{ ...S.primaryBtn, background: C.rust, marginTop: 14 }}
-        >
-          Record the roast →
-        </button>
-      ) : (
-        <div style={{ fontSize: 12, color: C.muted, marginTop: 12, textAlign: "center" }}>
-          {!a.startedAt && a.status !== "preheating"
-            ? "Set your heat and fan, then tap PREHEAT when you switch the machine on — or go straight to CHARGE."
-            : a.status === "preheating"
-              ? "Warming up. Tap CHARGE when the beans go in."
-              : nx
-                ? "Next — " + nx.label + ": " + nx.hint
-                : ""}
-        </div>
-      )}
+      <button onClick={() => setLogOpen(true)} className="pressY" style={{ ...S.secondaryBtn, width: "100%", padding: 13, marginTop: 12 }}>
+        Milestone log{G ? " · B" + G.batch : ""}
+      </button>
 
       <div style={{ marginTop: 18 }}>
         <DangerAction
@@ -1120,38 +1118,53 @@ export function LiveRoast() {
         />
       </div>
 
-      {/* Stays put over the roast: the full log is a glance away without
-          scrolling the machine off screen. */}
-      <button
-        onClick={() => setLogOpen(true)}
-        className="pressX"
-        style={{
-          position: "fixed",
-          left: "50%",
-          transform: "translateX(-50%)",
-          bottom: "calc(14px + env(safe-area-inset-bottom))",
-          zIndex: 60,
-          display: "flex",
-          alignItems: "center",
-          gap: 8,
-          whiteSpace: "nowrap",
-          border: "none",
-          borderRadius: 999,
-          padding: "13px 19px",
-          background: C.ink,
-          color: C.cream,
-          fontFamily: MONO,
-          fontSize: 11.5,
-          fontWeight: 700,
-          letterSpacing: "0.06em",
-          cursor: "pointer",
-          boxShadow: "0 8px 22px rgba(36,29,22,0.32)",
+      {/* The same knob that got you here, now on the machine: turn it for heat,
+          press it for the next milestone. */}
+      <Dial
+        name="Heat"
+        numbers
+        stops={dropped ? [] : RAMP.slice(0, D.heatMax).map((_, i) => String(i + 1))}
+        at={(turning ?? a.dial) - 1}
+        onTurn={(i) => {
+          settle.current = i + 1;
+          setTurning(i + 1);
         }}
-      >
-        <span style={{ fontSize: 10 }}>▲</span>
-        MILESTONE LOG
-        {G ? <span style={{ opacity: 0.65 }}>· B{G.batch}</span> : null}
-      </button>
+        onSettle={() => {
+          const d = settle.current;
+          settle.current = null;
+          setTurning(null);
+          // Turned out and back again: nothing changed on the machine.
+          if (d != null && d !== a.dial) turnHeat(d, usualAt(d).watts);
+        }}
+        cap={dropped ? "Record" : pressMs ? pressMs.label : "Done"}
+        sub={dropped ? undefined : a.startedAt ? fmt(roastT) : a.preheatAt ? fmt(totalT) : "press"}
+        onPress={() => {
+          if (dropped)
+            set({ screen: "post", postWeight: "", postLevel: "", postEven: 0, postNotes: "", postRating: 0, postTags: [] });
+          else if (pressMs) handleTap(pressMs.key);
+        }}
+        above={
+          <span className="dialNote">
+            {landed ? (
+              <>
+                {landed} logged ·{" "}
+                <button
+                  onClick={() => {
+                    undoTap();
+                    setLanded(null);
+                  }}
+                >
+                  undo
+                </button>
+              </>
+            ) : dropped ? (
+              "Weigh it, rate it, bag it"
+            ) : pressMs ? (
+              `Press for ${pressMs.label}: ${pressMs.hint}`
+            ) : null}
+          </span>
+        }
+      />
 
       {logOpen ? (
         <MilestoneSheet

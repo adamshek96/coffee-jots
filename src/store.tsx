@@ -3,38 +3,51 @@ import type { ReactNode } from "react";
 import {
   DEFAULT_SETTINGS,
   deleteBean as dbDeleteBean,
+  deleteBrew as dbDeleteBrew,
   deleteRoast as dbDeleteRoast,
   deleteDevice as dbDeleteDevice,
   loadAll,
-  replaceBeans,
-  replaceDevices,
-  replaceRoasts,
+  replaceJournal,
   saveActive,
   saveBean,
+  saveBrew as dbSaveBrew,
   saveDevice,
   saveRoast,
   saveRoasts,
   saveSettings,
 } from "./db";
 import { FANS, METRICS, MS } from "./lib/constants";
+import { buildExport, readExport } from "./lib/journal";
+import type { CurveView, PageName } from "./lib/book";
+import { NO_FILTER } from "./lib/shelf";
+import type { BeanFilter } from "./lib/shelf";
 import { haptic, setHapticsEnabled } from "./lib/haptics";
+import { popped, pushed } from "./lib/nav";
+import type { Crumb, NavState } from "./lib/nav";
+import type { Feel } from "./lib/feel";
 import type { Haptic } from "./lib/haptics";
 import { createPasskey, generateBackupCode, hashPasscode, randomSalt, safeEqual } from "./lib/lock";
 import type {
   ActiveRoast,
   Bean,
+  BlendRecipe,
+  Brew,
+  CoachNote,
   Device,
   DevSnap,
-  ExportShape,
+  ImportedJournal,
   MilestoneKey,
   Profile,
   Roast,
   Settings,
+  WaterUnit,
 } from "./types";
 
 export type Screen =
   | "onboard"
   | "home"
+  | "bags"
+  | "learn"
   | "setup"
   | "live"
   | "post"
@@ -47,27 +60,51 @@ export type Screen =
   | "profile"
   | "beans"
   | "bean"
-  | "roastEdit";
+  | "roastEdit"
+  | "brews"
+  | "brew"
+  | "brewEdit";
 
-export interface AppState {
+export interface AppState extends NavState {
   loaded: boolean;
   locked: boolean;
-  screen: Screen;
   q: string;
-  detailId: string | null;
+  /** Which half of the Bags place is showing, and how the bean half is organised. */
+  shelf: "beans" | "log";
+  beanFilter: BeanFilter;
+  beanOpen: string | null;
+  /** Which bags are lined up on the counter, and the one picked up. */
+  counter: "out" | "brewed" | "gifted";
+  bagId: string | null;
+  /** The page the passport is open at. */
+  page: PageName;
+  /** What the Curves page is showing. */
+  curves: CurveView;
+  /** What the roaster is set up for: null means whatever you'd most likely roast. */
+  hopperBean: string | null;
+  hopperGreen: string | null;
+  hopperFollow: string | null;
+  /** Roast log filters. Kept here so they're still on when you come back. */
+  logBean: string | null;
+  /** Minimum stars, 0 = any. */
+  logRating: number;
+  logLevel: string | null;
   roasts: Roast[];
   beans: Bean[];
   devices: Device[];
+  blends: BlendRecipe[];
+  brews: Brew[];
+  coachNotes: CoachNote[];
   settings: Settings;
   active: ActiveRoast | null;
   draft: Device | null;
   beanDraft: Bean | null;
   roastDraft: Roast | null;
-  pendingImport: ExportShape | null;
+  brewDraft: Brew | null;
+  /** The panel a brew should open with, when you came to do that one thing. */
+  brewOpen: "finish" | "taste" | null;
+  pendingImport: ImportedJournal | null;
   ghostOn: boolean;
-  compareId: string | null;
-  shareKind: "roast" | "passport" | null;
-  shareId: string | null;
   toast: string;
   // onboarding
   obStep: number;
@@ -116,20 +153,44 @@ const MILESTONE_HAPTIC: Partial<Record<MilestoneKey, Haptic>> = {
   drop: "drop",
 };
 
+/** Where Back leads when the screens in between are used up. */
+const HOME: Crumb = { screen: "home", y: 0, detailId: null, compareId: null, brewId: null, shareKind: null, shareId: null };
+
 const initialState: AppState = {
   loaded: false,
   locked: false,
   screen: "home",
+  trail: [],
+  openAt: 0,
   q: "",
+  shelf: "beans",
+  beanFilter: NO_FILTER,
+  beanOpen: null,
+  counter: "out",
+  bagId: null,
+  page: "Now",
+  curves: { mode: "typical", bean: null, picked: [] },
+  hopperBean: null,
+  hopperGreen: null,
+  hopperFollow: null,
+  logBean: null,
+  logRating: 0,
+  logLevel: null,
   detailId: null,
   roasts: [],
   beans: [],
   devices: [],
+  blends: [],
+  brews: [],
+  coachNotes: [],
   settings: DEFAULT_SETTINGS,
   active: null,
   draft: null,
   beanDraft: null,
   roastDraft: null,
+  brewDraft: null,
+  brewId: null,
+  brewOpen: null,
   pendingImport: null,
   ghostOn: true,
   compareId: null,
@@ -160,7 +221,12 @@ const initialState: AppState = {
 
 export interface Store {
   st: AppState;
+  /** Naming a new `screen` opens it on top of this one, or on its own if it's a place. */
   set: (patch: Partial<AppState>) => void;
+  /** Back to where you came from, as you left it. */
+  back: (patch?: Partial<AppState>) => void;
+  /** Open the new-roast form, filled in from a past roast if there is one to repeat. */
+  startRoast: (from?: { roast?: Roast; beanId?: string }) => void;
   flash: (msg: string) => void;
   dev: (id?: string) => Device;
   devSnap: (d: Device) => DevSnap;
@@ -171,16 +237,28 @@ export interface Store {
   undoObservation: () => void;
   addHeatMark: () => void;
   undoHeatMark: () => void;
-  beginRoast: () => void;
+  /** Move the heat dial and log it, with the reading that dial usually gives. */
+  turnHeat: (dial: number, watts: number | null) => void;
+  /** Take back the last milestone, for a few seconds after it lands. */
+  undoTap: () => void;
+  /** Beans to the machine, from the form or from a set-up named here. */
+  beginRoast: (setup?: Partial<AppState>) => void;
   savePost: () => void;
   discardActive: () => void;
   setHaptics: (on: boolean) => void;
+  setFeel: (feel: Feel) => void;
   saveDraft: () => void;
   deleteDraft: () => void;
   saveBeanDraft: () => void;
   deleteBeanDraft: () => void;
   saveRoastDraft: () => void;
   deleteRoastDraft: () => void;
+  /** Add a brew or replace the one with its id. */
+  saveBrew: (b: Brew, toast: string) => void;
+  /** Take a bag off the counter, or with null put it back. */
+  setGone: (roastId: string, gone: Roast["gone"] | null) => void;
+  setWaterUnit: (u: WaterUnit) => void;
+  deleteBrew: (id: string) => void;
   setBeanFlavors: (beanId: string, flavors: Record<string, number>) => void;
   useDevice: (id: string) => void;
   toggleWishlist: (origin: string) => void;
@@ -218,6 +296,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   ref.current = st;
   const toastTimer = useRef<ReturnType<typeof setTimeout>>();
   const backupGuard = useRef<string | null>(null);
+  /** The heat mark the last turn of the dial made, while it can still be corrected. */
+  const turnMark = useRef<{ t: number; until: number } | null>(null);
+  /** The roast as it stood before the last milestone. */
+  const beforeTap = useRef<ActiveRoast | null>(null);
 
   useEffect(() => {
     loadAll().then((d) => {
@@ -230,10 +312,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         roasts: d.roasts,
         beans: d.beans,
         devices: d.devices,
+        blends: d.blends,
+        brews: d.brews,
+        coachNotes: d.coachNotes,
         settings: d.settings,
         active: d.active,
         obLock: d.settings.lock || "faceid",
-        screen: d.settings.onboarded ? "home" : "onboard",
+        // The journal's front page, unless there's a roast on or nothing to read.
+        screen: !d.settings.onboarded ? "onboard" : d.active || !d.roasts.length ? "home" : "learn",
       }));
     });
   }, []);
@@ -263,8 +349,54 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const set = useCallback((patch: Partial<AppState>) => {
-    setSt((s) => ({ ...s, ...patch }));
+    const y = window.scrollY;
+    setSt((s) => ({
+      ...s,
+      ...(patch.screen && patch.screen !== s.screen && !patch.trail ? pushed(s, patch.screen, y) : {}),
+      ...patch,
+    }));
   }, []);
+
+  const back = useCallback((patch?: Partial<AppState>) => {
+    setSt((s) => ({ ...s, ...popped(s), ...patch }));
+  }, []);
+
+  /**
+   * The browser's own Back, and the swipe in from the edge. History only ever
+   * holds how deep you are; the trail knows what's there. Leaving three screens
+   * for a place at once means walking history back three, which lands later, so
+   * `walking` waits for it before touching history again.
+   */
+  const depth = st.trail.length;
+  const walking = useRef(false);
+  const syncHistory = useCallback(() => {
+    if (walking.current) return;
+    const want = ref.current.trail.length;
+    let have: number = history.state?.jots ?? 0;
+    if (have > want) {
+      walking.current = true;
+      history.go(want - have);
+      return;
+    }
+    while (have < want) history.pushState({ jots: ++have }, "");
+  }, []);
+  useEffect(() => {
+    history.replaceState({ jots: 0 }, "");
+    const onPop = (e: PopStateEvent) => {
+      if (walking.current) walking.current = false;
+      else {
+        const gone = ref.current.trail.length - (e.state?.jots ?? 0);
+        if (gone > 0) {
+          setSt((s) => ({ ...s, ...popped(s, gone) }));
+          return;
+        }
+      }
+      syncHistory();
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [syncHistory]);
+  useEffect(syncHistory, [depth, syncHistory]);
 
   const touch = useCallback(() => setSavedAt(Date.now()), []);
 
@@ -324,6 +456,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const a = ref.current.active;
       if (!a) return;
       const next = { ...a, ...p };
+      // Putting right the reading that came with a turn of the dial corrects
+      // the mark that turn made, rather than leaving a guess on the curve.
+      const m = turnMark.current;
+      if (m && p.watts != null && p.dial == null && Date.now() < m.until)
+        next.heatMarks = (a.heatMarks || []).map((x) => (x.t === m.t ? { ...x, watts: p.watts! } : x));
       set({ active: next });
       persistActive(next);
     },
@@ -378,6 +515,40 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       // Reached only once the tap has actually changed something — the guards
       // above return early on a replay, and a buzz for nothing is a lie.
       haptic(MILESTONE_HAPTIC[key] || "mark");
+      beforeTap.current = a;
+      turnMark.current = null;
+      set({ active: next });
+      persistActive(next);
+    },
+    [set, persistActive],
+  );
+
+  const undoTap = useCallback(() => {
+    const a = ref.current.active;
+    const was = beforeTap.current;
+    if (!a || !was || was.id !== a.id) return;
+    beforeTap.current = null;
+    // Whatever you noted since stays noted.
+    const next: ActiveRoast = { ...was, observations: a.observations, heatMarks: a.heatMarks };
+    set({ active: next });
+    persistActive(next);
+  }, [set, persistActive]);
+
+  const turnHeat = useCallback(
+    (dial: number, watts: number | null) => {
+      const a = ref.current.active;
+      if (!a) return;
+      const next: ActiveRoast = { ...a, dial, watts: watts ?? a.watts };
+      const from = a.startedAt || a.preheatAt;
+      if (from && a.status !== "done") {
+        const now = Date.now();
+        const t = a.startedAt ? (now - a.startedAt) / 1000 : -((now - a.preheatAt!) / 1000);
+        const last = turnMark.current;
+        // Two turns in quick succession are one change of mind.
+        const kept = (a.heatMarks || []).filter((x) => !(last && x.t === last.t && Math.abs(t - last.t) < 4));
+        next.heatMarks = [...kept, { t, dial, fan: a.fan, watts: next.watts }];
+        turnMark.current = { t, until: now + 20_000 };
+      }
       set({ active: next });
       persistActive(next);
     },
@@ -430,6 +601,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       heatMarks: [...(a.heatMarks || []), { t, dial: a.dial, fan: a.fan, watts: a.watts }],
     };
     haptic("mark");
+    turnMark.current = null;
     set({ active: next });
     persistActive(next);
   }, [set, persistActive]);
@@ -438,6 +610,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const a = ref.current.active;
     if (!a || !a.heatMarks?.length) return;
     const next: ActiveRoast = { ...a, heatMarks: a.heatMarks.slice(0, -1) };
+    turnMark.current = null;
     set({ active: next });
     persistActive(next);
   }, [set, persistActive]);
@@ -450,8 +623,32 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     persistActive(next);
   }, [set, persistActive]);
 
-  const beginRoast = useCallback(() => {
-    const s = ref.current;
+  const startRoast = useCallback(
+    (from?: { roast?: Roast; beanId?: string }) => {
+      const s = ref.current;
+      const r = from?.roast;
+      const want = r?.beanId || from?.beanId;
+      const bean = s.beans.find((b) => b.id === want) || s.beans.find((b) => r && b.name === r.beanName);
+      set({
+        screen: "setup",
+        setupMode: s.beans.length ? "pick" : "new",
+        setupBeanId: bean?.id ?? null,
+        followId: (bean && r?.events?.drop && r.id) || null,
+        setupName: "",
+        setupOrigin: "",
+        setupProcess: "",
+        setupDesc: "",
+        setupFlavors: {},
+        setupGreen: bean && r?.greenWeight ? String(r.greenWeight) : "",
+        setupBatch: null,
+        setupLabel: "",
+      });
+    },
+    [set],
+  );
+
+  const beginRoast = useCallback((setup?: Partial<AppState>) => {
+    const s = { ...ref.current, ...setup };
     const g = parseFloat(s.setupGreen);
     let bean: Bean | undefined;
     let beans = s.beans;
@@ -496,6 +693,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       batch: s.setupBatch != null ? s.setupBatch : nextBatch(),
       label: s.setupLabel.trim() || undefined,
       ghost,
+      followedRoastId: g0?.id,
       device: D,
       deviceName: D.name,
       unit: D.unit,
@@ -515,7 +713,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       heatMarks: [],
       droppedAt: null,
     };
-    set({ beans, screen: "live", active });
+    // The form is spent; behind a roast there's only the Roast place.
+    set({
+      beans,
+      screen: "live",
+      active,
+      trail: [{ ...HOME }],
+      openAt: 0,
+      hopperBean: null,
+      hopperGreen: null,
+      hopperFollow: null,
+    });
     persistActive(active);
   }, [dev, devSnap, nextBatch, set, persistActive, touch]);
 
@@ -552,6 +760,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       observations: a.observations,
       heatMarks: a.heatMarks,
       finishedAt: Date.now(),
+      followedRoastId: a.followedRoastId,
     };
     // A country the journal has never seen — the passport gains a stamp, and
     // that is rare enough to be worth feeling. Saving on its own stays silent.
@@ -559,13 +768,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (origin && !s.roasts.some((r) => (r.origin || "").trim().toLowerCase() === origin)) {
       haptic("stamp");
     }
-    set({ roasts: [rec, ...s.roasts], active: null, detailId: rec.id, compareId: null, screen: "detail" });
+    set({
+      roasts: [rec, ...s.roasts],
+      active: null,
+      detailId: rec.id,
+      compareId: null,
+      screen: "detail",
+      trail: [{ ...HOME, screen: "bags" }],
+      openAt: 0,
+    });
     void saveRoast(rec).then(touch);
     persistActive(null);
   }, [set, persistActive, touch]);
 
   const discardActive = useCallback(() => {
-    set({ active: null, screen: "home" });
+    set({ active: null, screen: "home", trail: [], openAt: 0 });
     persistActive(null);
   }, [set, persistActive]);
 
@@ -574,6 +791,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       void saveSettings(settings).then(touch);
     },
     [touch],
+  );
+
+  const setFeel = useCallback(
+    (feel: Feel) => {
+      const settings = { ...ref.current.settings, feel };
+      set({ settings });
+      persistSettings(settings);
+    },
+    [set, persistSettings],
   );
 
   const setHaptics = useCallback(
@@ -596,10 +822,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const existed = s.devices.some((x) => x.id === d.id);
     const devices = existed ? s.devices.map((x) => (x.id === d.id ? d : x)) : [...s.devices, d];
     const settings = { ...s.settings, activeDeviceId: d.id };
-    set({ devices, settings, draft: null, screen: "devices" });
+    back({ devices, settings, draft: null });
     void saveDevice(d).then(touch);
     persistSettings(settings);
-  }, [set, persistSettings, touch]);
+  }, [back, persistSettings, touch]);
 
   const deleteDraft = useCallback(() => {
     const s = ref.current;
@@ -610,10 +836,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       ...s.settings,
       activeDeviceId: s.settings.activeDeviceId === dr.id ? devices[0].id : s.settings.activeDeviceId,
     };
-    set({ devices, settings, draft: null, screen: "devices" });
+    back({ devices, settings, draft: null });
     void dbDeleteDevice(dr.id).then(touch);
     persistSettings(settings);
-  }, [set, persistSettings, touch]);
+  }, [back, persistSettings, touch]);
 
   /** Save the bean being edited. Renames propagate to that bean's roasts. */
   const saveBeanDraft = useCallback(() => {
@@ -635,11 +861,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return upd;
     });
 
-    set({ beans, roasts, beanDraft: null, screen: "beans" });
+    // A roast half-edited underneath this one would otherwise save the old name back.
+    const rd = s.roastDraft;
+    const roastDraft =
+      rd && touched.some((r) => r.id === rd.id)
+        ? { ...rd, beanId: b.id, beanName: b.name, origin: b.origin, process: b.process, beanDesc: b.desc }
+        : rd;
+    back({ beans, roasts, roastDraft, beanDraft: null });
     void saveBean(b).then(touch);
     if (touched.length) void saveRoasts(touched);
     flash(existed ? "Bean updated" : "Bean saved");
-  }, [set, touch, flash]);
+  }, [back, touch, flash]);
 
   const deleteBeanDraft = useCallback(() => {
     const s = ref.current;
@@ -647,16 +879,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (!dr || !dr.id) return;
     const beans = s.beans.filter((x) => x.id !== dr.id);
     // Roasts are the journal — deleting a bean profile must never delete them.
-    set({
+    back({
       beans,
       beanDraft: null,
-  roastDraft: null,
-      screen: "beans",
       setupBeanId: s.setupBeanId === dr.id ? null : s.setupBeanId,
     });
     void dbDeleteBean(dr.id).then(touch);
     flash("Bean profile deleted — its roasts are kept");
-  }, [set, touch, flash]);
+  }, [back, touch, flash]);
 
   /** Save edits to a roast already in the journal. */
   const saveRoastDraft = useCallback(() => {
@@ -664,7 +894,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const dr = s.roastDraft;
     if (!dr) return;
     const roasts = s.roasts.map((r) => (r.id === dr.id ? dr : r));
-    set({ roasts, roastDraft: null, detailId: dr.id, screen: "detail" });
+    back({ roasts, roastDraft: null });
     void saveRoast(dr).then(touch);
     flash("Roast updated");
   }, [set, touch, flash]);
@@ -685,12 +915,57 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       detailId: null,
       compareId: s.compareId === dr.id ? null : s.compareId,
       shareId: s.shareId === dr.id ? null : s.shareId,
-      screen: "home",
+      screen: "bags",
+      trail: [],
+      openAt: 0,
     });
     void dbDeleteRoast(dr.id).then(touch);
     persistSettings(settings);
     flash("Roast deleted");
   }, [set, touch, flash, persistSettings]);
+
+  const saveBrew = useCallback(
+    (b: Brew, toast: string) => {
+      const s = ref.current;
+      const brews = s.brews.some((x) => x.id === b.id) ? s.brews.map((x) => (x.id === b.id ? b : x)) : [b, ...s.brews];
+      set({ brews });
+      void dbSaveBrew(b).then(touch);
+      flash(toast);
+    },
+    [set, touch, flash],
+  );
+
+  const setGone = useCallback(
+    (roastId: string, gone: Roast["gone"] | null) => {
+      const s = ref.current;
+      const r = s.roasts.find((x) => x.id === roastId);
+      if (!r) return;
+      const next: Roast = { ...r, gone: gone || undefined };
+      set({ roasts: s.roasts.map((x) => (x.id === roastId ? next : x)) });
+      void saveRoast(next).then(touch);
+      const b = "B" + (r.batch || 1);
+      flash(!gone ? b + " is back on the counter" : gone.how === "gifted" ? b + " given away" : b + " finished");
+    },
+    [set, touch, flash],
+  );
+
+  const setWaterUnit = useCallback(
+    (waterUnit: WaterUnit) => {
+      const settings = { ...ref.current.settings, waterUnit };
+      set({ settings });
+      persistSettings(settings);
+    },
+    [set, persistSettings],
+  );
+
+  const deleteBrew = useCallback(
+    (id: string) => {
+      set({ brews: ref.current.brews.filter((x) => x.id !== id) });
+      void dbDeleteBrew(id).then(touch);
+      flash("Brew deleted");
+    },
+    [set, touch, flash],
+  );
 
   /** Set a bean's tasting profile directly (used from the roast editor). */
   const setBeanFlavors = useCallback(
@@ -761,14 +1036,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const exportJournal = useCallback(() => {
     const s = ref.current;
-    const shape: ExportShape = {
-      v: 1,
-      exportedAt: new Date().toISOString(),
-      roasts: s.roasts,
-      beans: s.beans,
-      devices: s.devices,
-      wishlist: s.settings.wishlist,
-    };
+    const shape = buildExport({ ...s, wishlist: s.settings.wishlist });
     const blob = new Blob([JSON.stringify(shape, null, 2)], { type: "application/json" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
@@ -783,20 +1051,24 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   /** Apply a parsed journal, replacing what's on the device. */
   const applyImport = useCallback(
-    (d: ExportShape) => {
+    (d: ImportedJournal) => {
       const s = ref.current;
-      const beans: Bean[] = Array.isArray(d.beans) ? d.beans : s.beans;
-      const devices: Device[] = Array.isArray(d.devices) && d.devices.length ? d.devices : s.devices;
-      const roasts: Roast[] = [...d.roasts].sort((a, b) => b.createdAt - a.createdAt);
+      const beans = d.beans || s.beans;
+      const devices = d.devices || s.devices;
+      const roasts = [...d.roasts].sort((a, b) => b.createdAt - a.createdAt);
+      const brews = [...d.brews].sort((a, b) => b.createdAt - a.createdAt);
+      const { blends, coachNotes } = d;
       const settings = {
         ...s.settings,
-        wishlist: Array.isArray(d.wishlist) ? d.wishlist : [],
+        wishlist: d.wishlist,
         activeDeviceId: devices.find((x) => x.id === s.settings.activeDeviceId)
           ? s.settings.activeDeviceId
           : devices[0].id,
       };
-      set({ roasts, beans, devices, settings, pendingImport: null, screen: "home" });
-      void Promise.all([replaceRoasts(roasts), replaceBeans(beans), replaceDevices(devices)]).then(touch);
+      set({ roasts, beans, devices, blends, brews, coachNotes, settings, pendingImport: null, screen: "home", trail: [], openAt: 0 });
+      replaceJournal({ roasts, beans, devices, blends, brews, coachNotes })
+        .then(touch)
+        .catch(() => flash("Restore didn't save. Reload and try again"));
       persistSettings(settings);
       flash("Imported " + roasts.length + " roasts");
     },
@@ -812,14 +1084,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     (file: File) => {
       const fr = new FileReader();
       fr.onload = () => {
-        try {
-          const d = JSON.parse(String(fr.result)) as ExportShape;
-          if (!d.roasts || !Array.isArray(d.roasts)) throw new Error("bad file");
-          if (ref.current.roasts.length > 0) set({ pendingImport: d });
-          else applyImport(d);
-        } catch {
-          flash("That file isn't a Jots journal");
-        }
+        const d = readExport(String(fr.result));
+        if (d === "invalid") flash("That file isn't a Jots journal");
+        else if (d === "newer") flash("That backup needs a newer Jots");
+        else if (ref.current.roasts.length > 0) set({ pendingImport: d });
+        else applyImport(d);
       };
       fr.readAsText(file);
     },
@@ -954,6 +1223,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     () => ({
       st,
       set,
+      back,
+      startRoast,
       flash,
       dev,
       devSnap,
@@ -964,16 +1235,23 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       undoObservation,
       addHeatMark,
       undoHeatMark,
+      turnHeat,
+      undoTap,
       beginRoast,
       savePost,
       discardActive,
       setHaptics,
+      setFeel,
       saveDraft,
       deleteDraft,
       saveBeanDraft,
       deleteBeanDraft,
       saveRoastDraft,
       deleteRoastDraft,
+      saveBrew,
+      setGone,
+      setWaterUnit,
+      deleteBrew,
       setBeanFlavors,
       useDevice,
       toggleWishlist,
@@ -997,6 +1275,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [
       st,
       set,
+      back,
+      startRoast,
       flash,
       dev,
       devSnap,
@@ -1007,16 +1287,23 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       undoObservation,
       addHeatMark,
       undoHeatMark,
+      turnHeat,
+      undoTap,
       beginRoast,
       savePost,
       discardActive,
       setHaptics,
+      setFeel,
       saveDraft,
       deleteDraft,
       saveBeanDraft,
       deleteBeanDraft,
       saveRoastDraft,
       deleteRoastDraft,
+      saveBrew,
+      setGone,
+      setWaterUnit,
+      deleteBrew,
       setBeanFlavors,
       useDevice,
       toggleWishlist,

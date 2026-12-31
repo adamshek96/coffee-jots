@@ -74,8 +74,10 @@ device. It also never engages while a roast is in progress.
 ## Your data
 
 - Everything lives in IndexedDB on the device (`coffeejots` database).
-- **Export backup** on the Home screen writes a JSON file; **Restore** reads
+- **Export backup**, behind your photo, writes a JSON file; **Restore** reads
   one back (asks before replacing anything).
+- Backups are version 2 and include your brews (blends and coach notes stay
+  empty until those features ship). Version 1 files still restore unchanged.
 - If you used the design prototype before, its `coffeejots.db.v1`
   localStorage journal is imported automatically on first launch.
 - The app nudges you to export if you've roasted this week and haven't backed
@@ -90,12 +92,23 @@ src/
   types.ts            data model
   lib/
     constants.ts      palette, milestones, flavor families, levels, devices
+    brew.ts           brewers, ratio, water units, steep, cup ratings
+    shelf.ts          which bags to brew next, and the bean library
+    book.ts           the pages of the Insights passport
+    curves.ts         roast curves as numbers: typical run, closest match
+    feel.ts           when the dial taps as it turns
+    progress.ts       months, trends, milestones and findings
     calc.ts           curve/wheel/stamp geometry, formatting
+    journal.ts        backup file reader and writer (reads v1 and v2)
+    metrics.ts        per-roast numbers: phases, development, loss, watts
     cardImage.ts      canvas PNG export for share cards
     wakeLock.ts       keep the screen awake during a live roast
     scan.ts           camera-scan interface (simulated in v1)
   screens/            one file per screen, mirroring the app
 ```
+
+`npm test` runs the tests. Put real exports in `fixtures/` (gitignored, since
+they hold your journal) and they are round-tripped too.
 
 See [TWEAKING.md](TWEAKING.md) for how to change colors, milestones, flavor
 families, roast levels, shades, and analytics without digging.

@@ -8,8 +8,12 @@
  *  - WebKit has no vibrate API at all — and on iPhone that means every browser,
  *    Safari and Chrome alike, since iOS puts them all on WebKit. The only lever
  *    is a side effect: Safari 17.4+ plays a system haptic whenever an
- *    `<input type="checkbox" switch>` toggles, so we keep one off-screen and
- *    click it.
+ *    `<input type="checkbox" switch>` toggles. Until iOS 26.5 a script could
+ *    keep one off-screen and click it. Since 26.5 only a real finger on a real
+ *    switch counts, so anything that has to be felt puts an invisible switch
+ *    under the finger: `TickLayer` for a tap, `DetentSwitch` for a turn. The
+ *    off-screen one stays for older iPhones and for beats nobody touched
+ *    (`ghost`, `done`), which newer ones play silently.
  *
  * That second engine has exactly one tap at one fixed strength. So the
  * vocabulary below is spelled in counts and gaps rather than intensities —
@@ -23,6 +27,14 @@
 
 /** Cumulative offsets in ms (`at`) and an Android vibrate pattern (`buzz`). */
 const PATTERNS = {
+  /** The dial passing a stop. Lighter than anything else here, so a turn never
+      feels like something was logged. On iPhone the switch under the knob
+      makes this one, so there's nothing to play. */
+  detent: { at: [], buzz: [8] },
+  /** The same, landing with two taps close enough to read as one thunk. */
+  land: { at: [], buzz: [14, 24, 22] },
+  /** Between stops. */
+  grain: { at: [], buzz: [4] },
   /** An observation noted. Android-only: during first crack you tap "rolling
       crackle" over and over, and on iPhone those would be indistinguishable
       from milestone confirmations at the moment you most need to trust one. */
@@ -85,6 +97,10 @@ function switchNode(): HTMLLabelElement | null {
   return node;
 }
 
+/** When a real switch last ticked under a finger, so nothing taps twice. */
+let feltAt = -Infinity;
+export const felt = (): void => void (feltAt = performance.now());
+
 const tapOnce = (): void => void switchNode()?.click();
 
 /** Play one of the named patterns. Silent where the platform can't. */
@@ -104,9 +120,10 @@ export function haptic(name: Haptic): void {
   }
 
   if (!hasSwitch() || p.at.length === 0) return;
-  // The first tap goes out synchronously: WebKit is far more willing to
+  // A switch under the finger has just played the first tap itself.
+  // Otherwise it goes out synchronously: WebKit is far more willing to
   // produce one inside the gesture that asked for it than off a timer.
-  tapOnce();
+  if (performance.now() - feltAt > 80) tapOnce();
   for (let i = 1; i < p.at.length; i++) timers.push(setTimeout(tapOnce, p.at[i]));
 }
 
@@ -118,3 +135,114 @@ export function setHapticsEnabled(on: boolean): void {
 
 /** Whether this browser can produce anything at all. */
 export const hapticsAvailable = (): boolean => hasVibrate() || hasSwitch();
+
+/** iPhone and iPad: touch, the switch control, and no vibrate to use instead. */
+export const needsRealSwitch = (): boolean =>
+  enabled && !hasVibrate() && hasSwitch() && navigator.maxTouchPoints > 0;
+
+const realSwitch = (): HTMLInputElement => {
+  const el = document.createElement("input");
+  el.type = "checkbox";
+  el.setAttribute("switch", "");
+  el.setAttribute("aria-hidden", "true");
+  el.tabIndex = -1;
+  el.className = "feltSwitch";
+  return el;
+};
+
+/** WebKit starts following a finger on a switch once it has rested this long. */
+const HELD_MS = 200;
+/** Closer than this and two taps blur, or the second is dropped. */
+const GAP_MS = 34;
+/** A tap that couldn't play this soon after its moment is better not played. */
+const STALE_MS = 140;
+/** Far enough either side that only a deliberate move crosses the middle. */
+const SIDE = 700;
+
+/**
+ * A switch that ticks on demand while a finger drags.
+ *
+ * WebKit plays the system tap each time a dragging finger crosses the middle
+ * of a switch, and iOS 26.5 left that path alone. So the switch sits under the knob, and for every tap it jumps to the
+ * finger's other side: the finger has crossed it, and the phone taps. The tap
+ * is always the same one, but there can be as many as the finger has moves.
+ *
+ * Two quirks of WebKit's CheckboxSwitch shape this. It only follows the finger
+ * after a 200ms hold, so a stop passed sooner ticks as soon as that's up. And
+ * it remembers the first touch it ever saw, so each touch gets a new switch.
+ */
+export class DetentSwitch {
+  private el: HTMLInputElement | null = null;
+  /** Clips the switch, so jumping sideways can't widen the page under it. */
+  private box = document.createElement("span");
+  private startX = 0;
+  private startAt = 0;
+  private flips = 0;
+  private owed = 0;
+  private owedAt = 0;
+  private lastAt = 0;
+
+  constructor(
+    private host: HTMLElement,
+    /** A tap that never turned. The phone has already ticked for it. */
+    private onTap: () => void,
+  ) {
+    this.box.className = "tickLayer";
+    host.append(this.box);
+    this.fresh();
+  }
+
+  private fresh() {
+    this.el?.remove();
+    const el = realSwitch();
+    this.flips = 0;
+    this.owed = 0;
+    el.addEventListener("touchstart", (e) => {
+      const t = e.targetTouches[0];
+      this.startX = t.clientX - el.getBoundingClientRect().left;
+      this.startAt = performance.now();
+    }, { passive: true });
+    el.addEventListener("touchmove", (e) => this.follow(e.targetTouches[0]), { passive: true });
+    // After WebKit's own handling of the release, which is what ticks on a tap.
+    const done = () => setTimeout(() => this.el === el && this.fresh(), 0);
+    el.addEventListener("touchend", done);
+    el.addEventListener("touchcancel", done);
+    el.addEventListener("click", (e) => {
+      e.stopPropagation();
+      felt();
+      this.onTap();
+    });
+    this.box.append(el);
+    this.el = el;
+  }
+
+  private follow(t: Touch | undefined) {
+    const el = this.el;
+    if (!el || !t || performance.now() - this.startAt < HELD_MS + 30) return;
+    const now = performance.now();
+    // The first one waits out the hold; after that, late is worse than never.
+    if (this.flips && now - this.owedAt > STALE_MS) this.owed = 0;
+    if (this.owed && now - this.lastAt >= GAP_MS) {
+      this.owed--;
+      this.lastAt = now;
+      this.flips++;
+      felt();
+    }
+    const at = this.flips === 0 ? this.startX : this.flips % 2 ? SIDE : -SIDE;
+    el.style.left = t.clientX - at - this.host.getBoundingClientRect().left + "px";
+    // WebKit reads the switch's position from the last layout, so force one.
+    el.getBoundingClientRect();
+  }
+
+  /** Tick on the finger's next move, or its next `n` moves. */
+  tick(n = 1) {
+    // A tooth passed mid-thunk doesn't cut the thunk short.
+    this.owed = Math.max(this.owed, n);
+    this.owedAt = performance.now();
+  }
+
+  destroy() {
+    this.box.remove();
+    this.el = null;
+  }
+}

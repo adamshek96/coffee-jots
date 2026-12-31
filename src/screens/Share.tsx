@@ -18,16 +18,16 @@ const paperCard = {
 };
 
 export function Share() {
-  const { st, set, flash, togglePublish } = useStore();
+  const { back, st, set, flash, togglePublish } = useStore();
   const isR = st.shareKind === "roast";
 
   const r = isR ? st.roasts.find((x) => x.id === st.shareId) || st.roasts[0] : null;
   const stamps = originStamps(st.roasts);
 
-  const close = () => set({ screen: isR ? "detail" : "passport" });
+  const close = () => back();
 
   useEffect(() => {
-    if (isR && !r) set({ screen: "home" });
+    if (isR && !r) set({ screen: "home", trail: [] });
   }, [isR, r, set]);
   if (isR && !r) return null;
 

@@ -9,7 +9,7 @@ import { useStore } from "../store";
 const DYS = [-4, 10, -10, 6, -2, 12];
 
 export function Passport() {
-  const { st, set, toggleWishlist } = useStore();
+  const { back, st, set, toggleWishlist } = useStore();
   const stamps = originStamps(st.roasts);
   const earned = new Set(stamps.map((s) => s.origin.toLowerCase()));
   const ghosts = GHOST_ORIGINS.filter((o) => !earned.has(o.toLowerCase())).slice(0, 6);
@@ -93,7 +93,7 @@ export function Passport() {
     <div>
       <ScreenHeader
         title="Passport"
-        onBack={() => set({ screen: "home" })}
+        onBack={() => back()}
         right={
           <button
             onClick={() => set({ screen: "share", shareKind: "passport", shareId: null })}
