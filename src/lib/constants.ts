@@ -71,6 +71,25 @@ export const SHADES: { name: string; c: string }[] = [
 
 export const SOUNDS = ["Quiet", "Ticking", "Snapping", "Rolling crackle"];
 
+/**
+ * What's coming off the beans, logged the same way colour and sound are —
+ * tap it when you notice it, not on a schedule. Roughly the order a roast
+ * actually moves through: green and grassy early, toasty through yellowing,
+ * nutty approaching first crack, caramelised through development, and smoky
+ * or acrid if it's running hot — the last one the thing you're actually
+ * watching for.
+ */
+export const AROMAS = ["Grassy", "Toasty", "Nutty", "Caramel", "Smoky", "Acrid"];
+
+/**
+ * One colour per aroma, loosely tracking where each turns up in a roast —
+ * green through toasted gold to scorched — so the Aromas chart reads at a
+ * glance rather than needing its legend. Not used on the live-roast picker
+ * itself: "what colour is toasty" has no real answer, so that stays a plain
+ * tap the way SOUNDS already is.
+ */
+export const AROMA_COLORS = ["#8E9B6B", "#D9BE7A", "#B98650", "#A9613A", "#5B5248", "#241D16"];
+
 // ---- roast levels, light to dark ----
 export const LEVELS: { name: string; c: string; light?: boolean }[] = [
   { name: "Cinnamon", c: "#CBA070", light: true },
@@ -84,6 +103,26 @@ export const LEVELS: { name: string; c: string; light?: boolean }[] = [
 ];
 
 export const PROCESSES = ["Washed", "Honey", "Natural", "Anaerobic", "Wet Hulled", "Experimental"];
+
+/**
+ * What happened, as a tap instead of a sentence. Drawn from the vocabulary a
+ * real journal's own notes kept reaching for — "scorch marks," "a little
+ * unevenly roasted on each side," "pulled the temp too early," "power drops
+ * during development" — the specific, recurring complaints that were locked
+ * in prose Analytics has no way to read. Uniform sits first since it's the
+ * one worth confirming on a roast that went right, not only flagging on one
+ * that didn't.
+ */
+export const ROAST_TAGS = [
+  "Uniform",
+  "Scorched",
+  "Patchy",
+  "Hot spot",
+  "Chaff heavy",
+  "Power dropped",
+  "Pulled early",
+  "Over-developed",
+];
 
 // ---- device metrics & fans ----
 export const METRICS: Record<
@@ -115,6 +154,7 @@ export const KEYS: MilestoneKey[] = [
   "browning",
   "fc",
   "fcEnds",
+  "sc",
   "cooling",
   "drop",
 ];
@@ -126,12 +166,76 @@ export const MS: { key: MilestoneKey; label: string; hint: string }[] = [
   { key: "browning", label: "Browning", hint: "maillard, smells bready" },
   { key: "fc", label: "First Crack", hint: "first snaps" },
   { key: "fcEnds", label: "FC Ends", hint: "cracking slows" },
+  { key: "sc", label: "Second Crack", hint: "sharper, faster snaps — Vienna territory" },
   { key: "cooling", label: "Cooling", hint: "heat off, fan high, coasting" },
   { key: "drop", label: "Drop", hint: "ends the roast, stops the clock" },
 ];
 
-/** Milestones that are optional — the roast is complete without them. */
-export const OPTIONAL_MS: MilestoneKey[] = ["preheat", "cooling"];
+/** The heat-decision points a recipe can carry a dial target for. */
+export const RECIPE_KEYS: { key: MilestoneKey; label: string }[] = [
+  { key: "charge", label: "Charge" },
+  { key: "yellowing", label: "Yellowing" },
+  { key: "browning", label: "Browning" },
+  { key: "fc", label: "First Crack" },
+];
+
+/**
+ * Milestones that are optional — the roast is complete without them.
+ *
+ * FC Ends joined this list once the data said so: devWindow() has run first
+ * crack straight to heat-off for a while now, so tapping it never changed a
+ * single number on screen — and across a real 30-roast journal it was tapped
+ * on all of the first 14 roasts, then almost never again. That's not someone
+ * forgetting a button; that's someone noticing it didn't do anything. It still
+ * has one honest use — see crackDuration() in calc.ts — so it stays on the
+ * rail, just without the air of being required.
+ */
+export const OPTIONAL_MS: MilestoneKey[] = ["preheat", "fcEnds", "sc", "cooling"];
+
+/**
+ * Your bag. Eleven colours, every one lifted from a palette this app already
+ * uses — the flavour families, the roast levels — so a bag can't be designed
+ * into something that clashes with the journal it lives in. No colour
+ * picker: the point is a brand you recognise at a glance, not a hex field.
+ *
+ * Kept deliberately short on brown: a bag of coffee is brown by default, so
+ * the list leans into the hues that actually distinguish one roastery from
+ * another, with just one true kraft tone and one near-black standing in for
+ * the whole brown family rather than six barely-different shades of it.
+ *
+ * The same list serves as the accent picker — the tin-tie and the second
+ * tone in a pattern — so any of the eleven can pair with any other.
+ */
+export const BAG_COLORS: { name: string; c: string }[] = [
+  { name: "Kraft", c: "#C9A574" },
+  { name: "Cream", c: "#F4F1E9" },
+  { name: "Gold", c: "#E7C15C" },
+  { name: "Amber", c: "#DE8A3B" },
+  { name: "Terracotta", c: "#C0472B" },
+  { name: "Rust", c: "#A9613A" },
+  { name: "Plum", c: "#6B4A63" },
+  { name: "Sage", c: "#8E9B6B" },
+  { name: "Forest", c: "#4A6B3B" },
+  { name: "Teal", c: "#3F6B64" },
+  { name: "Denim", c: "#4A6B8A" },
+  { name: "Slate", c: "#4E5D6B" },
+  { name: "Olive", c: "#575618" },
+  { name: "Espresso", c: "#3A2116" },
+  { name: "Ink", c: "#241D16" },
+];
+
+export type BagPattern = "solid" | "stripe" | "band" | "check" | "dot" | "diagonal" | "chevron" | "speckle";
+
+export const BAG_PATTERNS: { key: BagPattern; name: string }[] = [
+  { key: "solid", name: "Solid" },
+  { key: "stripe", name: "Stripe" },
+  { key: "band", name: "Band" },
+  { key: "check", name: "Check" },
+  { key: "dot", name: "Dot" },
+  { key: "diagonal", name: "Diagonal" },
+  { key: "chevron", name: "Chevron" },
+  { key: "speckle", name: "Speckle" },
+];
 
 // origins offered as ghost stamps in the Passport
 export const GHOST_ORIGINS = ["Costa Rica", "Indonesia", "Yemen", "Rwanda", "Honduras", "Peru", "Panama", "Burundi"];

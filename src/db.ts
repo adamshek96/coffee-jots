@@ -43,6 +43,9 @@ export const DEFAULT_PROFILE = {
   roastery: "",
   avatar: null,
   since: null,
+  bagColor: "#C9A574",
+  bagColor2: "#3A2116",
+  bagPattern: "solid",
 };
 
 export const DEFAULT_LOCK = {

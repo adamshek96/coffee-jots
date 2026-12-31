@@ -82,14 +82,19 @@ export interface AppState {
   setupOrigin: string;
   setupProcess: string;
   setupDesc: string;
+  /** Flavour set while creating the profile, folded onto the new bean. */
+  setupFlavors: Record<string, number>;
   setupGreen: string;
   setupBatch: number | null;
+  /** Optional name for this one batch — see Roast.label. */
+  setupLabel: string;
   // finish-roast form
   postWeight: string;
   postLevel: string;
   postEven: number;
   postNotes: string;
   postRating: number;
+  postTags: string[];
 }
 
 /**
@@ -141,13 +146,16 @@ const initialState: AppState = {
   setupOrigin: "",
   setupProcess: "",
   setupDesc: "",
+  setupFlavors: {},
   setupGreen: "",
   setupBatch: null,
+  setupLabel: "",
   postWeight: "",
   postLevel: "",
   postEven: 0,
   postNotes: "",
   postRating: 0,
+  postTags: [],
 };
 
 export interface Store {
@@ -156,10 +164,10 @@ export interface Store {
   flash: (msg: string) => void;
   dev: (id?: string) => Device;
   devSnap: (d: Device) => DevSnap;
-  nextBatch: (beanName: string) => number;
+  nextBatch: () => number;
   tap: (key: MilestoneKey) => void;
   patchA: (p: Partial<ActiveRoast>) => void;
-  addObservation: (patch: { shade?: number; sound?: string }) => void;
+  addObservation: (patch: { shade?: number; sound?: string; smell?: string }) => void;
   undoObservation: () => void;
   addHeatMark: () => void;
   undoHeatMark: () => void;
@@ -287,8 +295,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const nextBatch = useCallback((beanName: string): number => {
-    const b = ref.current.roasts.filter((r) => r.beanName === beanName).map((r) => r.batch || 0);
+  /**
+   * One counter for the whole journal, not one per bean. A roaster's batch
+   * log runs in the order things actually went in the machine — batch 9 was
+   * the ninth thing you roasted, whatever it was — and this journal's own
+   * data already behaves that way: every batch number appears exactly once
+   * across every bean, in the order roasted, because that's the order
+   * they were logged in. The old per-bean count just never matched it.
+   *
+   * Always derived from what's actually in `roasts` right now, so a deleted
+   * roast's number is never counted — there's no separate ledger to fall out
+   * of sync with reality.
+   */
+  const nextBatch = useCallback((): number => {
+    const b = ref.current.roasts.map((r) => r.batch || 0);
     return (b.length ? Math.max(...b) : 0) + 1;
   }, []);
 
@@ -365,13 +385,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   );
 
   /**
-   * Log what you see/hear at the current moment. Independent of milestones —
-   * you watch the beans continuously, so this can be tapped any time.
-   * Consecutive readings of the same kind within a few seconds are merged so a
-   * quick colour-then-sound tap reads as one observation.
+   * Log what you see, hear or smell at the current moment. Independent of
+   * milestones — you watch the beans continuously, so this can be tapped any
+   * time. Consecutive readings within a few seconds are merged so a quick
+   * colour-then-sound-then-smell tap reads as one observation rather than
+   * three logged a beat apart.
    */
   const addObservation = useCallback(
-    (patch: { shade?: number; sound?: string }) => {
+    (patch: { shade?: number; sound?: string; smell?: string }) => {
       const a = ref.current.active;
       if (!a) return;
       const t = a.startedAt
@@ -442,6 +463,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         origin: s.setupOrigin.trim(),
         process: s.setupProcess,
         desc: s.setupDesc.trim(),
+        ...(Object.keys(s.setupFlavors).length ? { flavors: { ...s.setupFlavors } } : {}),
       };
       beans = [bean, ...s.beans];
       void saveBean(bean).then(touch);
@@ -471,7 +493,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       process: bean.process,
       beanDesc: bean.desc || "",
       greenWeight: g,
-      batch: s.setupBatch != null ? s.setupBatch : nextBatch(bean.name),
+      batch: s.setupBatch != null ? s.setupBatch : nextBatch(),
+      label: s.setupLabel.trim() || undefined,
       ghost,
       device: D,
       deviceName: D.name,
@@ -481,7 +504,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       startedAt: null,
       preheatAt: null,
       dial: D.heatMax ? Math.ceil(D.heatMax * 0.6) : 0,
-      fan: D.fanOpts ? D.fanOpts[Math.min(1, D.fanOpts.length - 1)] : null,
+      // Start on the highest fan setting. Low was the old default and it's the
+      // wrong one for a popper — you want full airflow from the charge.
+      fan: D.fanOpts ? D.fanOpts[D.fanOpts.length - 1] : null,
       watts: (METRICS[device.metric] || METRICS.watts).start,
       events: {},
       coolStartedAt: null,
@@ -510,6 +535,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       process: a.process,
       beanDesc: a.beanDesc,
       batch: a.batch,
+      label: a.label,
       greenWeight: a.greenWeight,
       deviceName: a.deviceName,
       unit: a.unit,
@@ -520,6 +546,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       evenness: s.postEven,
       rating: s.postRating,
       notes: s.postNotes,
+      tags: s.postTags,
       durationSec: total,
       preheatSec: a.preheatSec,
       observations: a.observations,

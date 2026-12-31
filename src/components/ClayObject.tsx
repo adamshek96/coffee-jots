@@ -39,7 +39,13 @@ export function ClayObject({
   animate?: (root: THREE.Group, tMs: number) => void;
   reach?: number;
   lift?: number;
-  height?: number;
+  /**
+   * A pixel height, or any CSS length — `"100%"` lets the object fill a flex
+   * parent and take whatever room is left over, which is how it ends up the
+   * biggest thing on a card without that card having to hand-compute what
+   * everything else on it adds up to. The canvas resizes either way.
+   */
+  height?: number | string;
   /** Resting rotation, radians. The default is a three-quarter view. */
   spin?: number;
   tilt?: number;
@@ -144,7 +150,16 @@ export function ClayObject({
       vel = 0;
       px = e.clientX;
       py = e.clientY;
-      el.setPointerCapture(e.pointerId);
+      // Both capture calls can throw NotFoundError when the pointer isn't
+      // active any more — a cancelled gesture releases the capture itself,
+      // and then the pointerup that follows finds nothing to release. An
+      // exception here would take the tap handling and the loop restart
+      // below down with it, so neither is allowed to depend on it.
+      try {
+        el.setPointerCapture(e.pointerId);
+      } catch {
+        /* capture is an optimisation; dragging works without it */
+      }
     };
 
     const move = (e: PointerEvent) => {
@@ -166,7 +181,11 @@ export function ClayObject({
     const up = (e: PointerEvent) => {
       if (!dragging) return;
       dragging = false;
-      el.releasePointerCapture(e.pointerId);
+      try {
+        el.releasePointerCapture(e.pointerId);
+      } catch {
+        /* see down() — already gone, nothing to do */
+      }
       // A tap, not a drag: ask the scene what's under the finger.
       if (moved < 6 && cb.current) {
         const r = el.getBoundingClientRect();
@@ -179,7 +198,12 @@ export function ClayObject({
         const hit = ray.intersectObject(stage.pivot, true)[0];
         const part = hit?.object.userData?.part;
         if (part) cb.current(part as string);
-      } else kick();
+      }
+      // Always, not just on a drag release: a tap landing mid-intro (the
+      // settle-in easing right after mount) used to freeze the object
+      // wherever that animation happened to be, since nothing was left to
+      // resume the loop that was driving it.
+      kick();
     };
 
     const key = (e: KeyboardEvent) => {
