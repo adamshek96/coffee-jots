@@ -15,7 +15,7 @@ const toLocal = (ms: number): string =>
 
 /** Start a brew, or correct one already logged. */
 export function BrewEdit() {
-  const { st, set, saveBrew } = useStore();
+  const { st, set, back, saveBrew } = useStore();
   // App only mounts this with a draft in hand; it seeds the form once.
   const [seed] = useState(st.brewDraft!);
   const isNew = !seed.id;
@@ -88,7 +88,9 @@ export function BrewEdit() {
       notes: notes.trim() || undefined,
     };
     saveBrew(b, isNew ? "Brew started" : "Brew updated");
-    set({ screen: "brew", brewId: b.id, brewDraft: null });
+    // The form is done with, and so is the brew it was opened from: this is it.
+    const under = st.trail[st.trail.length - 1]?.screen === "brew" ? st.trail.slice(0, -1) : st.trail;
+    set({ screen: "brew", brewId: b.id, brewDraft: null, trail: under, openAt: 0 });
   };
 
   const ready = steeps && num(hours) && !isNaN(startMs) ? startMs + num(hours) * 3_600_000 : null;
@@ -97,7 +99,7 @@ export function BrewEdit() {
     <div>
       <ScreenHeader
         title={isNew ? "New brew" : "Edit brew"}
-        onBack={() => set({ brewDraft: null, screen: isNew && !st.brewId ? st.brewBack : "brew" })}
+        onBack={() => back()}
       />
 
       {/* which roast, how much of it */}

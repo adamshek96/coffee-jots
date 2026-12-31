@@ -7,7 +7,7 @@ import { C, EVEN_CAPTIONS, EVEN_DOTS, LEVELS, MONO, ROAST_TAGS } from "../lib/co
 import { useStore } from "../store";
 
 export function FinishRoast() {
-  const { st, set, patchA, savePost } = useStore();
+  const { back, st, set, patchA, savePost } = useStore();
   const a = st.active!;
 
   const rw = parseFloat(st.postWeight);
@@ -51,7 +51,7 @@ export function FinishRoast() {
 
   return (
     <div>
-      <ScreenHeader title="Finish roast" onBack={() => set({ screen: "live" })} />
+      <ScreenHeader title="Finish roast" onBack={() => back()} />
 
       {/* batch number */}
       <div

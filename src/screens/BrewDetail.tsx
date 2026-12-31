@@ -25,13 +25,17 @@ import type { Brew } from "../types";
 type Panel = "finish" | "taste" | null;
 
 export function BrewDetail() {
-  const { st, set, saveBrew, deleteBrew } = useStore();
+  const { st, set, back, saveBrew, deleteBrew } = useStore();
   const now = useNow();
-  const [panel, setPanel] = useState<Panel>(null);
+  const [panel, setPanel] = useState<Panel>(st.brewOpen);
   const b = st.brews.find((x) => x.id === st.brewId);
   useEffect(() => {
+    // Asked for once: coming back here later shouldn't open it again.
+    set({ brewOpen: null });
+  }, [set]);
+  useEffect(() => {
     // brew vanished (e.g. restore) — bounce to the list
-    if (!b) set({ screen: "brews", brewId: null });
+    if (!b) set({ screen: "brews", brewId: null, trail: [] });
   }, [b, set]);
   if (!b) return null;
 
@@ -80,7 +84,7 @@ export function BrewDetail() {
     <div>
       <ScreenHeader
         title="Brew"
-        onBack={() => set({ screen: st.brewBack, brewId: null })}
+        onBack={() => back()}
         right={
           <button
             onClick={() => set({ screen: "brewEdit", brewDraft: b })}
@@ -279,8 +283,8 @@ export function BrewDetail() {
         message="Delete this brew and its tasting notes for good? The roast it came from stays."
         confirmLabel="Delete brew"
         onConfirm={() => {
+          back();
           deleteBrew(b.id);
-          set({ screen: st.brewBack, brewId: null });
         }}
       />
     </div>

@@ -227,6 +227,8 @@ button:not(:disabled):active {
 }
 .appCol {
   width: 100%;
+  /* a place sliding in must not widen the page, or the dial moves mid-turn */
+  overflow-x: clip;
   max-width: 430px;
   padding: calc(18px + env(safe-area-inset-top)) 16px calc(28px + env(safe-area-inset-bottom));
 }
@@ -259,3 +261,115 @@ button:not(:disabled):active {
 @media (max-width: 899.5px) {
   .twoCol { display: none; }
 }
+
+/* ---- the dial ---- */
+
+.dial { position: fixed; left: 0; right: 0; bottom: 0; height: 0; z-index: 50; }
+.dialFade {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: calc(188px + env(safe-area-inset-bottom));
+  background: linear-gradient(to top, #d6d1c7 82%, rgba(214, 209, 199, 0));
+  pointer-events: none;
+}
+.dialFade.tall { height: calc(236px + env(safe-area-inset-bottom)); }
+/* the middle of the knob */
+.dialAt { position: absolute; left: 50%; bottom: calc(46px + env(safe-area-inset-bottom)); width: 0; height: 0; }
+.dialAbove { position: absolute; bottom: 136px; left: 0; transform: translateX(-50%); width: min(92vw, 420px); text-align: center; }
+.dialNote { display: inline-block; font-size: 12.5px; color: #5f564a; white-space: nowrap; }
+.dialNote button { border: none; background: none; padding: 12px 8px; margin: -12px -8px; font: inherit; font-weight: 700; color: #a9613a; text-decoration: underline; cursor: pointer; }
+.dialArc { position: absolute; width: 390px; left: -195px; top: -128px; pointer-events: none; }
+.dialStop { position: absolute; left: 0; top: 0; }
+.dialStop button {
+  position: relative;
+  min-width: 56px;
+  height: 44px;
+  border: none;
+  background: none;
+  padding: 0 4px;
+  cursor: pointer;
+  font: 600 15px "Space Grotesk", system-ui, sans-serif;
+  color: #5f564a;
+}
+.dialStop button[aria-current] { color: #241d16; font-weight: 700; font-size: 18px; }
+.dialStop.num button { min-width: 38px; font: 700 17px "Space Mono", monospace; }
+.dialStop.num button[aria-current] { color: #a9613a; font-size: 22px; }
+.dialStop button i { position: absolute; top: 6px; right: 2px; width: 9px; height: 9px; border-radius: 50%; background: #a9613a; }
+.dialKnob {
+  position: absolute;
+  left: -60px;
+  top: -60px;
+  width: 120px;
+  height: 120px;
+  border-radius: 50%;
+  touch-action: none;
+  cursor: grab;
+  background: radial-gradient(circle at 34% 26%, #e9e2d2, #c9c2b2 58%, #a89f8c);
+  box-shadow: 0 8px 16px -4px rgba(74, 52, 35, 0.5), 0 1px 0 #f4f1e9 inset;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.dialKnob:focus-visible, .dialStop button:focus-visible { outline: 3px solid #a9613a; outline-offset: 2px; }
+.dialGrip { position: absolute; inset: 7px; border-radius: 50%; background: repeating-conic-gradient(#3b3126 0 6deg, #241d16 6deg 12deg); }
+.dialGrip::after { content: ""; position: absolute; inset: 6px; border-radius: 50%; background: #332a20; }
+.dialGrip i { position: absolute; z-index: 1; left: 50%; top: 1px; width: 7px; height: 19px; margin-left: -3.5px; border-radius: 4px; background: #efebe2; }
+.dialCap {
+  position: absolute;
+  inset: 27px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 34% 24%, #7d7c33, #575618 55%, #43420f);
+  color: #f4f1e9;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  line-height: 1.1;
+  box-shadow: 0 3px 6px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+.dialCap b { font-size: 14px; font-weight: 700; }
+.dialCap small { font: 700 12px "Space Mono", monospace; }
+.dialKnob:active .dialCap { transform: scale(0.95); }
+
+/* A real iOS switch under the finger, there to be felt and not seen. Its native
+   look has to stay on: without it WebKit has no switch to tap for. */
+.feltSwitch {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+/* Three times too wide, so its middle is out of reach: a switch dragged over its
+   middle and back swallows the tap, and that must never cost you a milestone. */
+.tickLayer { position: absolute; inset: 0; overflow: hidden; }
+.tickLayer .feltSwitch { width: 300%; }
+.dialKnob .tickLayer { z-index: 2; border-radius: 50%; }
+.dialKnob .feltSwitch { width: 100%; touch-action: none; }
+
+/* room to scroll the last thing clear of the dial */
+.withDial { padding-bottom: calc(216px + env(safe-area-inset-bottom)) !important; }
+
+@keyframes cjFromRight { from { opacity: 0; transform: translateX(22px); } to { opacity: 1; transform: none; } }
+@keyframes cjFromLeft { from { opacity: 0; transform: translateX(-22px); } to { opacity: 1; transform: none; } }
+.fromRight { animation: cjFromRight 260ms ease-out; }
+.fromLeft { animation: cjFromLeft 260ms ease-out; }
+
+/* ---- the thread: one coffee, green to cup ---- */
+
+.stage { position: relative; padding: 0 0 26px 30px; }
+.stage::before { content: ""; position: absolute; left: 7px; top: 14px; bottom: -12px; width: 6px; border-radius: 3px; background: var(--c); }
+.stage::after { content: ""; position: absolute; left: 0; top: 3px; width: 20px; height: 20px; border-radius: 50%; background: var(--c); border: 3px solid #d6d1c7; }
+.stage:last-child::before { display: none; }
+.stage[data-open="true"]::after { background: #d6d1c7; border-color: var(--c); }
+.stage > h3 { margin: 0 0 8px; font-size: 18px; line-height: 26px; font-weight: 700; letter-spacing: -0.01em; }
+.restDays { display: flex; gap: 4px; }
+.restDays i { flex: 1; height: 20px; border-radius: 4px; background: #e6e2d9; border: 1px solid #b7af9f; }
+.restDays i[data-on="true"] { background: #7a4626; border-color: #7a4626; }
+.restDays i[data-cup="true"] { background: #a9613a; border-color: #a9613a; box-shadow: 0 0 0 2px #d6d1c7, 0 0 0 3.5px #a9613a; }

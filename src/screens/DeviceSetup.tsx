@@ -5,7 +5,7 @@ import { useStore } from "../store";
 import type { Device, FanKind, MetricKind } from "../types";
 
 export function DeviceSetup() {
-  const { st, set, saveDraft, deleteDraft } = useStore();
+  const { back, st, set, saveDraft, deleteDraft } = useStore();
   const dr = st.draft;
   if (!dr) return null;
 
@@ -16,7 +16,7 @@ export function DeviceSetup() {
 
   return (
     <div>
-      <ScreenHeader title={dr.id ? "Edit device" : "New device"} onBack={() => set({ draft: null, screen: "devices" })} />
+      <ScreenHeader title={dr.id ? "Edit device" : "New device"} onBack={() => back()} />
 
       <div style={S.card}>
         <label style={S.fieldLabel}>Device name</label>

@@ -79,7 +79,7 @@ function ageStroke(age: number): { c: string; w: number; op: number } {
 }
 
 export function Analytics() {
-  const { st, set } = useStore();
+  const { back, st, set } = useStore();
   const R = st.roasts;
   const [alignFc, setAlignFc] = useState(false);
   // Spaghetti is unreadable past a handful of runs, so a journal with real
@@ -299,7 +299,7 @@ export function Analytics() {
 
   return (
     <div>
-      <ScreenHeader title="Your journal, read back" onBack={() => set({ screen: "home" })} />
+      <ScreenHeader title="Your journal, read back" onBack={() => back()} />
 
       {/* totals */}
       <div style={{ display: "flex", gap: 8 }}>

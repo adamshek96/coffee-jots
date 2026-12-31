@@ -6,7 +6,7 @@ import { useStore } from "../store";
 import type { Bean, MilestoneKey, RecipeStep } from "../types";
 
 export function BeanEdit() {
-  const { st, set, dev, devSnap, saveBeanDraft, deleteBeanDraft } = useStore();
+  const { back, st, set, dev, devSnap, saveBeanDraft, deleteBeanDraft } = useStore();
   const dr = st.beanDraft;
   if (!dr) return null;
 
@@ -53,7 +53,7 @@ export function BeanEdit() {
     <div>
       <ScreenHeader
         title={dr.id ? "Edit bean" : "New bean"}
-        onBack={() => set({ beanDraft: null, screen: "beans" })}
+        onBack={() => back()}
       />
 
       <div style={{ display: "flex", justifyContent: "center", marginBottom: 14 }}>

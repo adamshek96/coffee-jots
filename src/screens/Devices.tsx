@@ -52,12 +52,12 @@ function PopperHero() {
 }
 
 export function Devices() {
-  const { st, set, useDevice } = useStore();
+  const { back, st, set, useDevice } = useStore();
 
   return (
     <div>
       <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 6 }}>
-        <ScreenHeader title="Roaster devices" onBack={() => set({ screen: "home" })} />
+        <ScreenHeader title="Roaster devices" onBack={() => back()} />
       </div>
       <div style={{ fontSize: 13, color: C.muted, margin: "0 0 14px 52px" }}>
         Each device sets up its own live panel — what it tracks, its controls, its cooling default.

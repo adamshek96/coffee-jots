@@ -1,7 +1,9 @@
 import { BeanBag, levelColor } from "../components/objects";
 import { Mug } from "../components/objects";
-import { S, ScreenHeader } from "../components/ui";
-import { wheelGeom } from "../lib/calc";
+import { PlaceHead } from "../components/PlaceHead";
+import { Stamp } from "../components/Stamp";
+import { S } from "../components/ui";
+import { originStamps, stampify, wheelGeom } from "../lib/calc";
 import { C, MONO } from "../lib/constants";
 import { useStore } from "../store";
 import type { Bean, Roast } from "../types";
@@ -10,6 +12,11 @@ export const NEW_BEAN: Bean = { id: "", name: "", origin: "", region: "", proces
 
 export function Beans() {
   const { st, set } = useStore();
+  const stamps = originStamps(st.roasts);
+  const teaserStamps = stamps.length
+    // Overlap only slightly — the inked rings collide into mush past about -8.
+    ? stamps.slice(0, 3).map((s, i) => stampify(s, i, 50, false, 0, i ? -8 : 0))
+    : [stampify({ origin: "Ethiopia" }, 0, 54, true, 0, 0)];
 
   /** The roast level this bean is usually taken to — colours its bag label. */
   const commonLevel = (b: Bean): string | undefined => {
@@ -23,10 +30,7 @@ export function Beans() {
 
   return (
     <div>
-      <ScreenHeader title="Bean profiles" onBack={() => set({ screen: "home" })} />
-      <div style={{ fontSize: 13, color: C.muted, margin: "0 0 14px 52px" }}>
-        Origin, process and tasting notes live here — edit one and every roast of that bean follows.
-      </div>
+      <PlaceHead title="Beans" sub="Edit a bean here and every roast of it follows." />
 
       <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
         {st.beans.map((b) => {
@@ -122,6 +126,42 @@ export function Beans() {
       >
         + &nbsp;New bean profile
       </button>
+
+      {/* passport teaser */}
+      <div
+        onClick={() => set({ screen: "passport" })}
+        className="press"
+        style={{
+          ...S.card,
+          padding: "14px 16px",
+          marginTop: 14,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 10,
+          cursor: "pointer",
+          animation: "cjIn 400ms cubic-bezier(0.22, 0.61, 0.36, 1)",
+          animationDelay: "280ms",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+          <div style={{ display: "flex" }}>
+            {teaserStamps.map((s, i) => (
+              <div key={i} style={{ marginLeft: s.ml }}>
+                <Stamp s={s} />
+              </div>
+            ))}
+          </div>
+          <div>
+            <div style={S.sectionLabel}>Passport</div>
+            <div style={{ fontWeight: 700, fontSize: 16, marginTop: 1 }}>
+              {stamps.length + (stamps.length === 1 ? " country" : " countries")}
+            </div>
+            <div style={{ fontSize: 12, color: C.muted }}>a stamp per bean origin</div>
+          </div>
+        </div>
+        <span style={{ fontSize: 17, color: C.muted }}>→</span>
+      </div>
     </div>
   );
 }

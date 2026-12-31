@@ -1,9 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { SCREENS } from "./screens";
 import { LockScreen } from "./components/LockScreen";
 import { Toast } from "./components/ui";
+import { PlaceDial } from "./components/PlaceDial";
 import { JotsMark } from "./components/JotsMark";
 import { C } from "./lib/constants";
+import { PLACES, isPlace, placeOf } from "./lib/nav";
 import { useStore } from "./store";
 import type { Screen } from "./store";
 
@@ -21,6 +23,27 @@ function useWide(): boolean {
 export function App() {
   const { st } = useStore();
   const wide = useWide();
+
+  const beside = (s: Screen) => wide && (s === "bags" || s === "detail");
+  /** Which way the dial last turned, so a place slides in from that side. */
+  const was = useRef({ screen: st.screen, beside: false });
+  const order = PLACES.findIndex((p) => p.screen === st.screen);
+  const wasOrder = PLACES.findIndex((p) => p.screen === was.current.screen);
+  const slide =
+    was.current.screen !== st.screen && order >= 0 && wasOrder >= 0
+      ? order > wasOrder
+        ? "fromRight"
+        : "fromLeft"
+      : "";
+  const [slid, setSlid] = useState("");
+  // Every screen opens at its top; Back puts one where you left it.
+  useLayoutEffect(() => {
+    const both = was.current.beside && beside(st.screen);
+    was.current = { screen: st.screen, beside: beside(st.screen) };
+    setSlid(slide);
+    // The log stays put while you read down it and open roasts next to it.
+    if (!both) window.scrollTo(0, st.openAt);
+  }, [st.screen, st.detailId, st.locked, st.loaded]);
 
   if (!st.loaded)
     return (
@@ -59,19 +82,20 @@ export function App() {
   if (screen === "brewEdit" && !st.brewDraft) screen = "brews";
 
   const Cmp = SCREENS[screen] || SCREENS.home;
-  const Home = SCREENS.home;
+  const Bags = SCREENS.bags;
   const Detail = SCREENS.detail;
 
-  // iPad: home + detail breathe side by side; live roast stays phone-sized.
-  const sideBySide = wide && (screen === "home" || screen === "detail") && Home && Detail;
+  // iPad: the log and a roast breathe side by side; everything else stays phone-sized.
+  const sideBySide = beside(screen) && Bags && Detail;
+  const dial = placeOf(screen) ? " withDial" : "";
 
   return (
     <>
       <div className="appShell">
         {sideBySide ? (
-          <div className="twoCol">
+          <div className={"twoCol" + dial}>
             <div>
-              <Home />
+              <Bags />
             </div>
             <div>
               {st.detailId ? (
@@ -94,10 +118,15 @@ export function App() {
             </div>
           </div>
         ) : (
-          <div className="appCol">{Cmp ? <Cmp /> : null}</div>
+          <div className={"appCol" + dial}>
+            <div key={isPlace(screen) ? screen : "page"} className={isPlace(screen) ? slid : undefined}>
+              {Cmp ? <Cmp /> : null}
+            </div>
+          </div>
         )}
       </div>
-      <Toast msg={st.toast} />
+      {dial ? <PlaceDial /> : null}
+      <Toast msg={st.toast} over={!!dial || screen === "live"} />
     </>
   );
 }

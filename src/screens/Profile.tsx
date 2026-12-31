@@ -6,11 +6,13 @@ import { bagArtFor } from "../lib/bagArt";
 import { BAG_COLORS, BAG_PATTERNS, C, MONO } from "../lib/constants";
 import { hapticsAvailable } from "../lib/haptics";
 import { passkeyAvailable } from "../lib/lock";
+import { storageEstimate } from "../db";
 import { useStore } from "../store";
 
 export function Profile() {
   const store = useStore();
   const {
+    back,
     st,
     set,
     flash,
@@ -37,6 +39,11 @@ export function Profile() {
   const [settingPasscode, setSettingPasscode] = useState(false);
   const [showBackup, setShowBackup] = useState(false);
   const [err, setErr] = useState("");
+
+  const [dbSize, setDbSize] = useState("—");
+  useEffect(() => {
+    void storageEstimate().then(setDbSize);
+  }, [st.roasts.length, store.savedAt]);
 
   useEffect(() => {
     void passkeyAvailable().then(setCanPasskey);
@@ -99,7 +106,7 @@ export function Profile() {
 
   return (
     <div>
-      <ScreenHeader title="Your profile" onBack={() => set({ screen: "home" })} />
+      <ScreenHeader title="You and your journal" onBack={() => back()} />
 
       {/* identity */}
       <div style={{ ...S.card, textAlign: "center", animation: "cjSlideUp 400ms cubic-bezier(0.22, 0.61, 0.36, 1)" }}>
@@ -278,6 +285,150 @@ export function Profile() {
         </div>
       </div>
 
+      {/* journal data */}
+      <div style={{ ...S.card, padding: "14px 16px", marginTop: 12, animation: "cjIn 400ms cubic-bezier(0.22, 0.61, 0.36, 1)", animationDelay: "320ms" }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+          <div style={{ minWidth: 0 }}>
+            <div style={S.sectionLabel}>Journal data</div>
+            <div style={{ fontFamily: MONO, fontSize: 11, color: C.ink, marginTop: 3 }}>
+              {roastCount} roasts · {st.brews.length} brews · {st.beans.length} beans · {st.devices.length} devices
+            </div>
+            <div style={{ fontFamily: MONO, fontSize: 10, color: C.faint, marginTop: 2 }}>
+              {dbSize} on this device ·{" "}
+              {store.savedAt
+                ? "saved " + new Date(store.savedAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
+                : "saved on this device"}
+            </div>
+          </div>
+          <span style={{ width: 9, height: 9, borderRadius: "50%", background: C.olive, flexShrink: 0 }} />
+        </div>
+        <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+          <button
+            onClick={store.exportJournal}
+            className="pressY"
+            style={{
+              flex: 1,
+              border: `1px solid ${C.olive}`,
+              background: C.olive,
+              color: C.cream,
+              borderRadius: 11,
+              padding: 11,
+              fontFamily: "inherit",
+              fontSize: 13,
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            Export backup
+          </button>
+          <label
+            style={{
+              flex: 1,
+              border: `1px solid ${C.hair}`,
+              borderRadius: 11,
+              padding: 11,
+              fontFamily: "inherit",
+              fontSize: 13,
+              fontWeight: 600,
+              cursor: "pointer",
+              color: C.ink,
+              textAlign: "center",
+            }}
+          >
+            Restore
+            <input
+              type="file"
+              accept="application/json"
+              onChange={(e) => {
+                const f = e.target.files && e.target.files[0];
+                if (f) store.importJournal(f);
+                e.target.value = "";
+              }}
+              style={{ display: "none" }}
+            />
+          </label>
+        </div>
+      </div>
+
+      {st.pendingImport ? (
+        <div style={{ ...S.card, border: `1.5px solid ${C.rust}`, padding: "14px 16px", marginTop: 12, animation: "cjScaleIn 400ms cubic-bezier(0.34, 1.4, 0.5, 1)" }}>
+          <div style={{ ...S.sectionLabel, color: C.rust }}>Restore backup?</div>
+          <div style={{ fontSize: 13, color: C.ink, marginTop: 6, lineHeight: 1.5 }}>
+            This replaces the {roastCount} roast{roastCount === 1 ? "" : "s"}
+            {st.brews.length ? ` and ${st.brews.length} brew${st.brews.length === 1 ? "" : "s"}` : ""} on this device with the{" "}
+            {st.pendingImport.roasts.length}
+            {st.brews.length || st.pendingImport.brews.length
+              ? ` roasts and ${st.pendingImport.brews.length || "no"} brews`
+              : ""}{" "}
+            in the file. Your current journal can't be recovered afterwards unless
+            you've exported it.
+          </div>
+          <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+            <button
+              onClick={store.confirmImport}
+              className="pressY"
+              style={{
+                flex: 1,
+                border: `1px solid ${C.rust}`,
+                background: C.rust,
+                color: C.cream,
+                borderRadius: 11,
+                padding: 12,
+                fontFamily: "inherit",
+                fontSize: 14,
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              Replace journal
+            </button>
+            <button
+              onClick={store.cancelImport}
+              className="pressY"
+              style={{
+                flex: 1,
+                border: `1px solid ${C.hair}`,
+                background: "transparent",
+                color: C.ink,
+                borderRadius: 11,
+                padding: 12,
+                fontFamily: "inherit",
+                fontSize: 14,
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {/* roaster */}
+      <button
+        onClick={() => set({ screen: "devices" })}
+        className="press"
+        style={{
+          ...S.card,
+          width: "100%",
+          marginTop: 12,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 10,
+          cursor: "pointer",
+          textAlign: "left",
+          fontFamily: "inherit",
+          color: C.ink,
+        }}
+      >
+        <span>
+          <span style={{ ...S.sectionLabel, display: "block" }}>Roaster</span>
+          <span style={{ display: "block", fontWeight: 700, fontSize: 15, marginTop: 2 }}>{store.dev().name}</span>
+        </span>
+        <span style={{ fontSize: 17, color: C.muted }}>→</span>
+      </button>
+
       {/* journal summary */}
       <div style={{ ...S.card, marginTop: 12, animation: "cjSlideUp 400ms cubic-bezier(0.22, 0.61, 0.36, 1)", animationDelay: "80ms" }}>
         <div style={{ ...S.sectionLabel, marginBottom: 8 }}>This journal</div>
@@ -312,7 +463,7 @@ export function Profile() {
             <div style={{ minWidth: 0 }}>
               <div style={S.sectionLabel}>Haptics</div>
               <div style={{ fontSize: 12, color: C.muted, marginTop: 4, lineHeight: 1.5 }}>
-                A tap when a milestone lands, so you can log one without taking your eyes off the beans.
+                The dial clicks as it turns, and a milestone taps back when it lands, so you can log one without taking your eyes off the beans.
               </div>
             </div>
             <button
@@ -527,6 +678,24 @@ export function Profile() {
           at them. For a private notebook of roast times that's the right trade; just don't keep secrets in the notes
           field.
         </div>
+      </div>
+
+      <div style={{ textAlign: "center", marginTop: 10 }}>
+        <button
+          onClick={() => set({ screen: "onboard", obStep: 0, obScan: {} })}
+          style={{
+            border: "none",
+            background: "none",
+            color: C.muted,
+            fontFamily: MONO,
+            fontSize: 11,
+            textDecoration: "underline",
+            cursor: "pointer",
+            padding: 6,
+          }}
+        >
+          replay first-run setup
+        </button>
       </div>
     </div>
   );

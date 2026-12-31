@@ -8,7 +8,7 @@ import type { Roast } from "../types";
 
 /** Edit or delete a roast already in the journal. */
 export function RoastEdit() {
-  const { st, set, saveRoastDraft, deleteRoastDraft, setBeanFlavors } = useStore();
+  const { back, st, set, saveRoastDraft, deleteRoastDraft, setBeanFlavors } = useStore();
   const dr = st.roastDraft;
   if (!dr) return null;
 
@@ -25,7 +25,7 @@ export function RoastEdit() {
 
   return (
     <div>
-      <ScreenHeader title="Edit roast" onBack={() => set({ roastDraft: null, screen: "detail" })} />
+      <ScreenHeader title="Edit roast" onBack={() => back()} />
 
       {/* which roast, and things that can't be edited here */}
       <div style={{ ...S.card, marginBottom: 12 }}>
