@@ -1,6 +1,7 @@
 import { curveFor, devPct, fmt, lossPct, originStamps, stampify } from "./calc";
-import type { StampSpec } from "./calc";
+import type { DialReading, StampSpec } from "./calc";
 import { C, LEVELS } from "./constants";
+import { shootPopper } from "./popperShot";
 import type { Roast } from "../types";
 
 /**
@@ -10,6 +11,9 @@ import type { Roast } from "../types";
  */
 
 const W = 1080;
+/** The clay popper's box on the roast card; rendered at twice this. */
+const POPPER_W = 330;
+const POPPER_H = 260;
 const MONO = "'Space Mono', monospace";
 const GROT = "'Space Grotesk', system-ui, sans-serif";
 
@@ -115,7 +119,7 @@ function drawStamp(ctx: CanvasRenderingContext2D, s: StampSpec, cx: number, cy: 
   ctx.restore();
 }
 
-export async function renderRoastCard(r: Roast, originCount: number): Promise<Blob> {
+export async function renderRoastCard(r: Roast, originCount: number, dial: DialReading | null): Promise<Blob> {
   await document.fonts.ready;
   const H = 1350;
   const cv = document.createElement("canvas");
@@ -240,6 +244,19 @@ export async function renderRoastCard(r: Roast, originCount: number): Promise<Bl
   ctx.fillStyle = C.faint;
   ctx.font = `400 24px ${MONO}`;
   ctx.fillText("COFFEE JOTS · ROASTING JOURNAL", P, H - P);
+
+  // the machine, set the way this roast had it, between the level and the stamp
+  const popper = dial ? shootPopper(dial.frac, POPPER_W * 2, POPPER_H * 2) : null;
+  if (dial && popper) {
+    const cx = 625;
+    const top = footY - 88;
+    ctx.drawImage(popper, cx - POPPER_W / 2, top, POPPER_W, POPPER_H);
+    ctx.fillStyle = C.muted;
+    ctx.font = `400 20px ${MONO}`;
+    ctx.textAlign = "center";
+    ctx.fillText(`DIAL ${dial.at} AT ${dial.when}`, cx, top + POPPER_H + 14);
+    ctx.textAlign = "left";
+  }
 
   // origin stamp
   if (r.origin) {

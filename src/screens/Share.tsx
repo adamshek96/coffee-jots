@@ -1,9 +1,11 @@
 import { useEffect } from "react";
+import { ClayObject } from "../components/ClayObject";
 import { Stamp } from "../components/Stamp";
 import { S, ScreenHeader } from "../components/ui";
-import { curveFor, devPct, fmt, lossPct, originStamps, stampify } from "../lib/calc";
+import { curveFor, devPct, dialReading, fmt, lossPct, originStamps, stampify } from "../lib/calc";
 import { deliverImage, renderPassportPoster, renderRoastCard } from "../lib/cardImage";
 import { C, LEVELS, MONO } from "../lib/constants";
+import { buildPopper, tunePopper } from "../lib/models/popper";
 import { useStore } from "../store";
 
 const paperCard = {
@@ -39,6 +41,7 @@ export function Share() {
     const loss = lossPct(r);
     const LV = LEVELS.find((x) => x.name === r.roastLevel);
     const cg = curveFor(r);
+    const dial = dialReading(r, st.devices);
     const originCount = r.origin ? st.roasts.filter((x) => (x.origin || "") === r.origin).length : 0;
     const stamp = r.origin ? stampify({ origin: r.origin, count: originCount }, 0, 76, false, 0, 0) : null;
     const caption =
@@ -58,7 +61,7 @@ export function Share() {
     const token = st.settings.published[r.id];
 
     const saveImage = async () => {
-      const blob = await renderRoastCard(r, originCount);
+      const blob = await renderRoastCard(r, originCount, dial);
       const how = await deliverImage(blob, "coffee-jots-batch-" + (r.batch || 1) + ".png");
       flash(how === "shared" ? "Roast card shared" : "Roast card downloaded");
     };
@@ -172,11 +175,26 @@ export function Share() {
               <div style={{ fontSize: 15, color: C.rust, letterSpacing: 2, marginTop: 6 }}>
                 {r.rating ? "★".repeat(r.rating) : ""}
               </div>
-              <div style={{ fontFamily: MONO, fontSize: 9, letterSpacing: "0.14em", color: C.faint, marginTop: 8 }}>
-                COFFEE JOTS · ROASTING JOURNAL
-              </div>
             </div>
+            {dial ? (
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <ClayObject
+                  build={buildPopper}
+                  tune={tunePopper}
+                  v={dial.frac}
+                  reach={1.4}
+                  lift={0.7}
+                  height={104}
+                  shadow={[1.5, 1.3]}
+                  inline
+                  label={`The roaster with its heat dial at ${dial.at}, where this roast ran it`}
+                />
+              </div>
+            ) : null}
             {stamp ? <Stamp s={{ ...stamp, top: "ROASTED" }} /> : null}
+          </div>
+          <div style={{ fontFamily: MONO, fontSize: 9, letterSpacing: "0.14em", color: C.faint, marginTop: 8 }}>
+            COFFEE JOTS · ROASTING JOURNAL
           </div>
         </div>
 
