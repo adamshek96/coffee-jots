@@ -31,6 +31,10 @@ const PATTERNS = {
       feels like something was logged. On iPhone the switch under the knob
       makes this one, so there's nothing to play. */
   detent: { at: [], buzz: [8] },
+  /** The same, landing with two taps close enough to read as one thunk. */
+  land: { at: [], buzz: [14, 24, 22] },
+  /** Between stops. */
+  grain: { at: [], buzz: [4] },
   /** An observation noted. Android-only: during first crack you tap "rolling
       crackle" over and over, and on iPhone those would be indistinguishable
       from milestone confirmations at the moment you most need to trust one. */
@@ -148,15 +152,20 @@ const realSwitch = (): HTMLInputElement => {
 
 /** WebKit starts following a finger on a switch once it has rested this long. */
 const HELD_MS = 200;
+/** Closer than this and two taps blur, or the second is dropped. */
+const GAP_MS = 34;
+/** A tap that couldn't play this soon after its moment is better not played. */
+const STALE_MS = 140;
 /** Far enough either side that only a deliberate move crosses the middle. */
-const SIDE = 300;
+const SIDE = 700;
 
 /**
  * A switch that ticks on demand while a finger drags.
  *
  * WebKit plays the system tap each time a dragging finger crosses the middle
- * of a switch, and iOS 26.5 left that path alone. So the switch sits under the knob, and at every stop it jumps to the
- * finger's other side: the finger has crossed it, and the phone taps.
+ * of a switch, and iOS 26.5 left that path alone. So the switch sits under the knob, and for every tap it jumps to the
+ * finger's other side: the finger has crossed it, and the phone taps. The tap
+ * is always the same one, but there can be as many as the finger has moves.
  *
  * Two quirks of WebKit's CheckboxSwitch shape this. It only follows the finger
  * after a 200ms hold, so a stop passed sooner ticks as soon as that's up. And
@@ -169,7 +178,9 @@ export class DetentSwitch {
   private startX = 0;
   private startAt = 0;
   private flips = 0;
-  private owed = false;
+  private owed = 0;
+  private owedAt = 0;
+  private lastAt = 0;
 
   constructor(
     private host: HTMLElement,
@@ -185,7 +196,7 @@ export class DetentSwitch {
     this.el?.remove();
     const el = realSwitch();
     this.flips = 0;
-    this.owed = false;
+    this.owed = 0;
     el.addEventListener("touchstart", (e) => {
       const t = e.targetTouches[0];
       this.startX = t.clientX - el.getBoundingClientRect().left;
@@ -208,8 +219,12 @@ export class DetentSwitch {
   private follow(t: Touch | undefined) {
     const el = this.el;
     if (!el || !t || performance.now() - this.startAt < HELD_MS + 30) return;
-    if (this.owed) {
-      this.owed = false;
+    const now = performance.now();
+    // The first one waits out the hold; after that, late is worse than never.
+    if (this.flips && now - this.owedAt > STALE_MS) this.owed = 0;
+    if (this.owed && now - this.lastAt >= GAP_MS) {
+      this.owed--;
+      this.lastAt = now;
       this.flips++;
       felt();
     }
@@ -219,9 +234,11 @@ export class DetentSwitch {
     el.getBoundingClientRect();
   }
 
-  /** The knob passed a stop: tick on the finger's next move. */
-  detent() {
-    this.owed = true;
+  /** Tick on the finger's next move, or its next `n` moves. */
+  tick(n = 1) {
+    // A tooth passed mid-thunk doesn't cut the thunk short.
+    this.owed = Math.max(this.owed, n);
+    this.owedAt = performance.now();
   }
 
   destroy() {

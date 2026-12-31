@@ -296,7 +296,6 @@ button:not(:disabled):active {
 .dialStop button[aria-current] { color: #241d16; font-weight: 700; font-size: 18px; }
 .dialStop.num button { min-width: 38px; font: 700 17px "Space Mono", monospace; }
 .dialStop.num button[aria-current] { color: #a9613a; font-size: 22px; }
-.dialStop button i { position: absolute; top: 6px; right: 2px; width: 9px; height: 9px; border-radius: 50%; background: #a9613a; }
 .dialKnob {
   position: absolute;
   left: -60px;
@@ -353,8 +352,96 @@ button:not(:disabled):active {
 .dialKnob .tickLayer { z-index: 2; border-radius: 50%; }
 .dialKnob .feltSwitch { width: 100%; touch-action: none; }
 
-/* room to scroll the last thing clear of the dial */
-.withDial { padding-bottom: calc(216px + env(safe-area-inset-bottom)) !important; }
+/* ---- the bar: the same knob, small, moving you around the app ---- */
+
+.bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 50;
+  /* The home indicator only needs part of the space iOS sets aside for it. */
+  padding: 0 6px max(4px, calc(env(safe-area-inset-bottom) - 12px));
+  background: #e3ded3;
+  border-top: 1px solid #c3bbab;
+  box-shadow: 0 -6px 16px -10px rgba(74, 52, 35, 0.45);
+}
+.barBox {
+  position: relative;
+  display: flex;
+  max-width: 430px;
+  height: 54px;
+  margin: 0 auto;
+  touch-action: none;
+  cursor: grab;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.barStop {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  border: none;
+  background: none;
+  padding: 3px 0 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  font: 600 12px/15px "Space Grotesk", system-ui, sans-serif;
+  color: #5f564a;
+  cursor: pointer;
+}
+.barStop[aria-current] { color: #241d16; font-weight: 700; }
+.barStop svg { transition: transform 260ms cubic-bezier(0.34, 1.7, 0.5, 1); }
+.barStop[aria-current] svg { transform: scale(1.1); }
+.barStop > i { position: absolute; top: 5px; left: calc(50% + 11px); width: 9px; height: 9px; border-radius: 50%; background: #a9613a; box-shadow: 0 0 0 2px #e3ded3; }
+.barMark { position: absolute; top: -1px; width: 34px; height: 3px; margin-left: -17px; border-radius: 0 0 3px 3px; background: #a9613a; transition: left 280ms cubic-bezier(0.34, 1.3, 0.5, 1); }
+.barKnob {
+  order: 1;
+  position: relative;
+  flex: 0 0 72px;
+  height: 72px;
+  margin: -16px 4px 0;
+  border-radius: 50%;
+  background: radial-gradient(circle at 34% 26%, #e9e2d2, #c9c2b2 58%, #a89f8c);
+  box-shadow: 0 5px 10px -3px rgba(74, 52, 35, 0.55), 0 1px 0 #f4f1e9 inset;
+}
+.barGrip { position: absolute; inset: 4px; border-radius: 50%; background: repeating-conic-gradient(#3b3126 0 7.5deg, #241d16 7.5deg 15deg); transition: transform 280ms cubic-bezier(0.34, 1.4, 0.5, 1); }
+.barGrip i { position: absolute; left: 50%; top: 0; width: 5px; height: 9px; margin-left: -2.5px; border-radius: 0 0 3px 3px; background: #efebe2; }
+.barBox[data-turning] .barGrip, .barBox[data-turning] .barMark { transition: none; }
+.barCap {
+  position: absolute;
+  inset: 11px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(circle at 34% 24%, #7d7c33, #575618 55%, #43420f);
+  color: #f4f1e9;
+  font: 700 12.5px "Space Grotesk", system-ui, sans-serif;
+  letter-spacing: -0.02em;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.45);
+  transition: transform 120ms;
+}
+.barKnob[data-held] .barCap, .barKnob:active .barCap { transform: scale(0.93); }
+.barKnob:focus-visible, .barStop:focus-visible { outline: 3px solid #a9613a; outline-offset: -2px; }
+/* reaches up over the part of the knob that stands proud of the bar */
+.barBox > .tickLayer {
+  top: -16px;
+  z-index: 2;
+  clip-path: polygon(0 16px, calc(50% - 32px) 16px, calc(50% - 16px) 0, calc(50% + 16px) 0, calc(50% + 32px) 16px, 100% 16px, 100% 100%, 0 100%);
+}
+.barBox .feltSwitch, .feelPad .feltSwitch { width: 100%; touch-action: none; }
+
+/* a strip of knob edge in settings, for trying a feel before you keep it */
+.feelPad { position: relative; height: 52px; margin-top: 12px; border-radius: 12px; overflow: hidden; background: #241d16; touch-action: none; cursor: ew-resize; -webkit-user-select: none; user-select: none; }
+.feelPad > div { position: absolute; inset: 0 -100px; background: repeating-linear-gradient(90deg, #3b3126 0 7px, #241d16 7px 14px); }
+.feelPad > b { position: absolute; top: 0; bottom: 0; width: 4px; margin-left: -2px; border-radius: 2px; background: #efebe2; }
+
+/* room to scroll the last thing clear of the bar */
+.withDial { padding-bottom: calc(96px + env(safe-area-inset-bottom)) !important; }
 
 @keyframes cjFromRight { from { opacity: 0; transform: translateX(22px); } to { opacity: 1; transform: none; } }
 @keyframes cjFromLeft { from { opacity: 0; transform: translateX(-22px); } to { opacity: 1; transform: none; } }

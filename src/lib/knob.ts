@@ -3,13 +3,9 @@
 export const RX = 148;
 export const RY = 98;
 
-/** Four places get hand-set angles, so the long names clear the edges of a
-    small phone; a heat dial spreads its numbers evenly. */
-const PLACE_ANGLES = [-66, -24, 24, 66];
 const HEAT_SPREAD = 80;
 
 export function stopAngles(n: number): number[] {
-  if (n === PLACE_ANGLES.length) return PLACE_ANGLES;
   if (n < 2) return n ? [0] : [];
   return Array.from({ length: n }, (_, i) => -HEAT_SPREAD + (i * 2 * HEAT_SPREAD) / (n - 1));
 }

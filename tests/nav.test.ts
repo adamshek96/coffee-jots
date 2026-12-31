@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { between, passes, spotOf } from "../src/lib/feel";
 import { aimAt, nearest, stopAngles, turnBetween } from "../src/lib/knob";
 import { placeOf, popped, pushed, waiting } from "../src/lib/nav";
 import type { NavState } from "../src/lib/nav";
@@ -91,5 +92,30 @@ describe("the knob", () => {
   it("takes the short way past the bottom", () => {
     expect(turnBetween(170, -170)).toBe(20);
     expect(turnBetween(-170, 170)).toBe(-20);
+  });
+});
+
+describe("how a turn feels", () => {
+  /** Taps between stops while sliding from one spot to another, in small moves. */
+  const count = (feel: "crack" | "ratchet" | "click", from: number, to: number) => {
+    let n = 0;
+    for (let i = 0; i < 200; i++) n += passes(feel, from + ((to - from) * i) / 200, from + ((to - from) * (i + 1)) / 200) ? 1 : 0;
+    return n;
+  };
+
+  it("builds up on the way to a stop, and says nothing on the way out", () => {
+    expect(count("crack", 1, 1.499)).toBe(4);
+    expect(count("crack", 1.501, 2)).toBe(0);
+    expect(count("crack", 2, 1.501)).toBe(4);
+  });
+
+  it("has even teeth on the ratchet and none on the click", () => {
+    expect(count("ratchet", 1.01, 1.99)).toBe(6);
+    expect(count("click", 0, 3)).toBe(0);
+  });
+
+  it("reads a spot from an angle and back", () => {
+    const aims = [-70, -30, 30, 70];
+    for (const p of [-0.2, 0, 0.5, 1.7, 3, 3.2]) expect(spotOf(aims, between(aims, p))).toBeCloseTo(p);
   });
 });

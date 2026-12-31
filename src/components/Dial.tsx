@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent, ReactNode } from "react";
 import { DetentSwitch, felt, haptic, needsRealSwitch } from "../lib/haptics";
+import { LANDS, passes, spotOf } from "../lib/feel";
 import { aimAt, nearest, stopAngles, stopPos, turnBetween } from "../lib/knob";
+import { useStore } from "../store";
 
 /** Turning past this many degrees is a turn; anything less was a press. */
 const PRESS_SLOP = 5;
@@ -33,9 +35,9 @@ export function TickLayer({ onTap }: { onTap: () => void }) {
 }
 
 /**
- * The popper's knob, doing the navigating. Turn it to a stop, press it for the
- * thing you'd most likely do there. The stops are buttons too, so nothing
- * depends on being able to turn.
+ * The popper's heat knob, full size for a live roast. Turn it to a stop, press
+ * it for the next milestone. The stops are buttons too, so nothing depends on
+ * being able to turn. `PlaceDial` is the small one that moves around the app.
  */
 export function Dial({
   name,
@@ -46,7 +48,6 @@ export function Dial({
   cap,
   sub,
   onPress,
-  dots,
   numbers,
   above,
 }: {
@@ -59,12 +60,11 @@ export function Dial({
   cap: string;
   sub?: string;
   onPress: () => void;
-  /** Stops with something waiting. */
-  dots?: boolean[];
   numbers?: boolean;
   /** A line floating just over the stops. */
   above?: ReactNode;
 }) {
+  const feel = useStore().st.settings.feel || "crack";
   const angles = useMemo(() => stopAngles(stops.length), [stops.length]);
   const aims = useMemo(() => angles.map(aimAt), [angles]);
   const knob = useRef<HTMLDivElement>(null);
@@ -133,13 +133,17 @@ export function Dial({
     const by = turnBetween(d.a, a);
     d.a = a;
     d.moved += Math.abs(by);
+    const was = d.rot;
     d.rot = Math.max(aims[0] - 8, Math.min(aims[aims.length - 1] + 8, d.rot + by));
     if (d.moved <= PRESS_SLOP) return;
     setRot(d.rot);
     if (turnTo(nearest(aims, d.rot))) {
       d.turned = true;
-      felted.current?.detent();
-      haptic("detent");
+      felted.current?.tick(LANDS[feel]);
+      haptic(LANDS[feel] > 1 ? "land" : "detent");
+    } else if (passes(feel, spotOf(aims, was), spotOf(aims, d.rot))) {
+      felted.current?.tick();
+      haptic("grain");
     }
   };
   const up = () => {
@@ -186,11 +190,9 @@ export function Dial({
             >
               <button
                 aria-current={i === at ? (numbers ? "true" : "page") : undefined}
-                aria-label={dots?.[i] ? s + ", something is waiting" : undefined}
                 onClick={() => jump(i)}
               >
                 {s}
-                {dots?.[i] ? <i /> : null}
               </button>
               <TickLayer onTap={() => jump(i)} />
             </span>

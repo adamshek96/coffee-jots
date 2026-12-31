@@ -24,6 +24,7 @@ import type { BeanFilter } from "./lib/shelf";
 import { haptic, setHapticsEnabled } from "./lib/haptics";
 import { popped, pushed } from "./lib/nav";
 import type { Crumb, NavState } from "./lib/nav";
+import type { Feel } from "./lib/feel";
 import type { Haptic } from "./lib/haptics";
 import { createPasskey, generateBackupCode, hashPasscode, randomSalt, safeEqual } from "./lib/lock";
 import type {
@@ -245,6 +246,7 @@ export interface Store {
   savePost: () => void;
   discardActive: () => void;
   setHaptics: (on: boolean) => void;
+  setFeel: (feel: Feel) => void;
   saveDraft: () => void;
   deleteDraft: () => void;
   saveBeanDraft: () => void;
@@ -791,6 +793,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [touch],
   );
 
+  const setFeel = useCallback(
+    (feel: Feel) => {
+      const settings = { ...ref.current.settings, feel };
+      set({ settings });
+      persistSettings(settings);
+    },
+    [set, persistSettings],
+  );
+
   const setHaptics = useCallback(
     (on: boolean) => {
       const settings = { ...ref.current.settings, haptics: on };
@@ -1230,6 +1241,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       savePost,
       discardActive,
       setHaptics,
+      setFeel,
       saveDraft,
       deleteDraft,
       saveBeanDraft,
@@ -1281,6 +1293,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       savePost,
       discardActive,
       setHaptics,
+      setFeel,
       saveDraft,
       deleteDraft,
       saveBeanDraft,

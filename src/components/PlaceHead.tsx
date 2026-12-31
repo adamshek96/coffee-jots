@@ -29,9 +29,14 @@ export function Avatar() {
     >
       {avatar ? (
         <img src={avatar} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+      ) : !displayName.trim() ? (
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke={C.muted} strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+          <circle cx="12" cy="8.5" r="3.7" />
+          <path d="M4.8 19.6c1-3.6 3.8-5.4 7.2-5.4s6.2 1.8 7.2 5.4" />
+        </svg>
       ) : (
         <span style={{ fontFamily: MONO, fontSize: 13, fontWeight: 700, color: C.muted }}>
-          {(displayName.trim()[0] || "·").toUpperCase()}
+          {displayName.trim()[0].toUpperCase()}
         </span>
       )}
     </button>

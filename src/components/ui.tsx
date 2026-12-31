@@ -227,14 +227,14 @@ export function DangerAction({
   );
 }
 
-export function Toast({ msg, over }: { msg: string; over?: boolean }) {
+export function Toast({ msg, over }: { msg: string; over?: number }) {
   if (!msg) return null;
   return (
     <div
       style={{
         position: "fixed",
         left: "50%",
-        bottom: `calc(${over ? 212 : 34}px + env(safe-area-inset-bottom))`,
+        bottom: `calc(${over ?? 34}px + env(safe-area-inset-bottom))`,
         transform: "translateX(-50%)",
         background: C.ink,
         color: C.cream,

@@ -96,6 +96,7 @@ src/
     shelf.ts          which bags to brew next, and the bean library
     book.ts           the pages of the Insights passport
     curves.ts         roast curves as numbers: typical run, closest match
+    feel.ts           when the dial taps as it turns
     progress.ts       months, trends, milestones and findings
     calc.ts           curve/wheel/stamp geometry, formatting
     journal.ts        backup file reader and writer (reads v1 and v2)

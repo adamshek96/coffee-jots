@@ -126,7 +126,7 @@ export function App() {
         )}
       </div>
       {dial ? <PlaceDial /> : null}
-      <Toast msg={st.toast} over={!!dial || screen === "live"} />
+      <Toast msg={st.toast} over={screen === "live" ? 212 : dial ? 92 : undefined} />
     </>
   );
 }

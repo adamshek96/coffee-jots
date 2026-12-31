@@ -4,6 +4,7 @@ import { Chip, S, ScreenHeader } from "../components/ui";
 import { fileToAvatar } from "../lib/avatar";
 import { bagArtFor } from "../lib/bagArt";
 import { BAG_COLORS, BAG_PATTERNS, C, MONO } from "../lib/constants";
+import { FeelPicker } from "../components/FeelPicker";
 import { hapticsAvailable } from "../lib/haptics";
 import { passkeyAvailable } from "../lib/lock";
 import { storageEstimate } from "../db";
@@ -498,6 +499,7 @@ export function Profile() {
               />
             </button>
           </div>
+          {hapticsOn ? <FeelPicker /> : null}
         </div>
       ) : null}
 

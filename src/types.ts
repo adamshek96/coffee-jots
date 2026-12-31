@@ -1,3 +1,4 @@
+import type { Feel } from "./lib/feel";
 /**
  * "extend" is retired — heat changes are their own stream now (see HeatMark).
  * It stays in the union so roasts logged while it was a milestone still read
@@ -340,6 +341,8 @@ export interface Settings {
   lockCfg: LockConfig;
   /** Absent on journals saved before haptics existed — read it as on. */
   haptics?: boolean;
+  /** What a turn of the dial feels like. Absent reads as "crack". */
+  feel?: Feel;
   /** How you measure brew water. Absent means cups. */
   waterUnit?: WaterUnit;
 }
