@@ -1,5 +1,4 @@
 import { useMemo, useState } from "react";
-import { BestRoasts } from "../components/BestRoasts";
 import { InsightDeck } from "../components/InsightDeck";
 import { JotsMark } from "../components/JotsMark";
 import { NextUp } from "../components/NextUp";
@@ -73,7 +72,39 @@ export function Learn() {
 
       {next ? <NextUp w={next} /> : null}
 
-      <BestRoasts />
+      <div
+        onClick={() => set({ screen: "passport" })}
+        className="press"
+        style={{
+          ...S.card,
+          padding: "14px 16px",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 10,
+          marginBottom: 14,
+          cursor: "pointer",
+          animation: "cjIn 400ms cubic-bezier(0.22, 0.61, 0.36, 1)",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+          <div style={{ display: "flex" }}>
+            {teaserStamps.map((s, i) => (
+              <div key={i} style={{ marginLeft: s.ml }}>
+                <Stamp s={s} />
+              </div>
+            ))}
+          </div>
+          <div>
+            <div style={S.sectionLabel}>Passport</div>
+            <div style={{ fontWeight: 700, fontSize: 16, marginTop: 1 }}>
+              {stamps.length + (stamps.length === 1 ? " country" : " countries")}
+            </div>
+            <div style={{ fontSize: 12, color: C.muted }}>a stamp per bean origin</div>
+          </div>
+        </div>
+        <span style={{ fontSize: 17, color: C.muted }}>→</span>
+      </div>
 
       {deck.length ? (
         <>
@@ -157,47 +188,12 @@ export function Learn() {
         </section>
       ) : null}
 
-      <div
-        onClick={() => set({ screen: "passport" })}
-        className="press"
-        style={{
-          ...S.card,
-          padding: "14px 16px",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 10,
-          cursor: "pointer",
-          animation: "cjIn 400ms cubic-bezier(0.22, 0.61, 0.36, 1)",
-          animationDelay: "280ms",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
-          <div style={{ display: "flex" }}>
-            {teaserStamps.map((s, i) => (
-              <div key={i} style={{ marginLeft: s.ml }}>
-                <Stamp s={s} />
-              </div>
-            ))}
-          </div>
-          <div>
-            <div style={S.sectionLabel}>Passport</div>
-            <div style={{ fontWeight: 700, fontSize: 16, marginTop: 1 }}>
-              {stamps.length + (stamps.length === 1 ? " country" : " countries")}
-            </div>
-            <div style={{ fontSize: 12, color: C.muted }}>a stamp per bean origin</div>
-          </div>
-        </div>
-        <span style={{ fontSize: 17, color: C.muted }}>→</span>
-      </div>
-
       {needsBackup ? (
         <div
           style={{
             ...S.card,
             border: `1.5px solid ${C.rust}`,
             padding: "12px 14px",
-            marginTop: 14,
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",

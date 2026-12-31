@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { beanScores, findings } from "../src/lib/findings";
+import { beanScores } from "../src/lib/findings";
 import { bagOf, beanCard, counter, NO_FILTER, organise, restNeeded } from "../src/lib/shelf";
 import type { Bean, Brew, Roast } from "../src/types";
 import { roast } from "./sample";
@@ -58,24 +58,7 @@ describe("the bean library", () => {
   });
 });
 
-describe("what your best roasts share", () => {
-  const crack = (id: string, t: number, rating: number) =>
-    made(id, 1, { rating, events: { ...roast.events, fc: { t, watts: 1000 } } });
-  const good = [300, 304, 308, 312].map((t, i) => crack("r" + i, t, 4));
-  const rest = [330, 334, 338, 342].map((t, i) => crack("r" + (10 + i), t, 3));
-
-  it("leads with the clearest difference and says when there isn't one", () => {
-    const f = findings([...good, ...rest]);
-    const fc = f.find((x) => x.key === "fc")!;
-    expect(fc).toMatchObject({ clear: true, gap: "30s sooner", good: { mean: "5:06", n: 4 }, rest: { mean: "5:36" } });
-    expect(f.find((x) => x.key === "yellow")!.clear).toBe(false);
-    expect(f[f.length - 1].size).toBeLessThanOrEqual(f[0].size);
-  });
-
-  it("stays quiet until both sides have four", () => {
-    expect(findings([...good, ...rest.slice(1)])).toEqual([]);
-  });
-
+describe("your beans", () => {
   it("ranks beans by rating", () => {
     expect(beanScores([made("r1", 1, { beanName: "A", rating: 3 }), made("r2", 1, { beanName: "B", rating: 5 }), made("r3", 1)]).map((b) => b.name)).toEqual(["B", "A"]);
   });
