@@ -18,6 +18,8 @@ import {
 } from "./db";
 import { FANS, METRICS, MS } from "./lib/constants";
 import { buildExport, readExport } from "./lib/journal";
+import { NO_FILTER } from "./lib/shelf";
+import type { BeanFilter } from "./lib/shelf";
 import { haptic, setHapticsEnabled } from "./lib/haptics";
 import { popped, pushed } from "./lib/nav";
 import type { Crumb, NavState } from "./lib/nav";
@@ -36,6 +38,7 @@ import type {
   Profile,
   Roast,
   Settings,
+  WaterUnit,
 } from "./types";
 
 export type Screen =
@@ -64,6 +67,17 @@ export interface AppState extends NavState {
   loaded: boolean;
   locked: boolean;
   q: string;
+  /** Which half of the Bags place is showing, and how the bean half is organised. */
+  shelf: "beans" | "log";
+  beanFilter: BeanFilter;
+  beanOpen: string | null;
+  /** Which bags are lined up on the counter, and the one picked up. */
+  counter: "out" | "brewed" | "gifted";
+  bagId: string | null;
+  /** What the roaster is set up for: null means whatever you'd most likely roast. */
+  hopperBean: string | null;
+  hopperGreen: string | null;
+  hopperFollow: string | null;
   /** Roast log filters. Kept here so they're still on when you come back. */
   logBean: string | null;
   /** Minimum stars, 0 = any. */
@@ -143,6 +157,14 @@ const initialState: AppState = {
   trail: [],
   openAt: 0,
   q: "",
+  shelf: "beans",
+  beanFilter: NO_FILTER,
+  beanOpen: null,
+  counter: "out",
+  bagId: null,
+  hopperBean: null,
+  hopperGreen: null,
+  hopperFollow: null,
   logBean: null,
   logRating: 0,
   logLevel: null,
@@ -211,7 +233,8 @@ export interface Store {
   turnHeat: (dial: number, watts: number | null) => void;
   /** Take back the last milestone, for a few seconds after it lands. */
   undoTap: () => void;
-  beginRoast: () => void;
+  /** Beans to the machine, from the form or from a set-up named here. */
+  beginRoast: (setup?: Partial<AppState>) => void;
   savePost: () => void;
   discardActive: () => void;
   setHaptics: (on: boolean) => void;
@@ -223,6 +246,9 @@ export interface Store {
   deleteRoastDraft: () => void;
   /** Add a brew or replace the one with its id. */
   saveBrew: (b: Brew, toast: string) => void;
+  /** Take a bag off the counter, or with null put it back. */
+  setGone: (roastId: string, gone: Roast["gone"] | null) => void;
+  setWaterUnit: (u: WaterUnit) => void;
   deleteBrew: (id: string) => void;
   setBeanFlavors: (beanId: string, flavors: Record<string, number>) => void;
   useDevice: (id: string) => void;
@@ -283,7 +309,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         settings: d.settings,
         active: d.active,
         obLock: d.settings.lock || "faceid",
-        screen: d.settings.onboarded ? "home" : "onboard",
+        // The journal's front page, unless there's a roast on or nothing to read.
+        screen: !d.settings.onboarded ? "onboard" : d.active || !d.roasts.length ? "home" : "learn",
       }));
     });
   }, []);
@@ -611,8 +638,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [set],
   );
 
-  const beginRoast = useCallback(() => {
-    const s = ref.current;
+  const beginRoast = useCallback((setup?: Partial<AppState>) => {
+    const s = { ...ref.current, ...setup };
     const g = parseFloat(s.setupGreen);
     let bean: Bean | undefined;
     let beans = s.beans;
@@ -678,7 +705,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       droppedAt: null,
     };
     // The form is spent; behind a roast there's only the Roast place.
-    set({ beans, screen: "live", active, trail: [{ ...HOME }], openAt: 0 });
+    set({
+      beans,
+      screen: "live",
+      active,
+      trail: [{ ...HOME }],
+      openAt: 0,
+      hopperBean: null,
+      hopperGreen: null,
+      hopperFollow: null,
+    });
     persistActive(active);
   }, [dev, devSnap, nextBatch, set, persistActive, touch]);
 
@@ -879,6 +915,29 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       flash(toast);
     },
     [set, touch, flash],
+  );
+
+  const setGone = useCallback(
+    (roastId: string, gone: Roast["gone"] | null) => {
+      const s = ref.current;
+      const r = s.roasts.find((x) => x.id === roastId);
+      if (!r) return;
+      const next: Roast = { ...r, gone: gone || undefined };
+      set({ roasts: s.roasts.map((x) => (x.id === roastId ? next : x)) });
+      void saveRoast(next).then(touch);
+      const b = "B" + (r.batch || 1);
+      flash(!gone ? b + " is back on the counter" : gone.how === "gifted" ? b + " given away" : b + " finished");
+    },
+    [set, touch, flash],
+  );
+
+  const setWaterUnit = useCallback(
+    (waterUnit: WaterUnit) => {
+      const settings = { ...ref.current.settings, waterUnit };
+      set({ settings });
+      persistSettings(settings);
+    },
+    [set, persistSettings],
   );
 
   const deleteBrew = useCallback(
@@ -1171,6 +1230,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       saveRoastDraft,
       deleteRoastDraft,
       saveBrew,
+      setGone,
+      setWaterUnit,
       deleteBrew,
       setBeanFlavors,
       useDevice,
@@ -1220,6 +1281,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       saveRoastDraft,
       deleteRoastDraft,
       saveBrew,
+      setGone,
+      setWaterUnit,
       deleteBrew,
       setBeanFlavors,
       useDevice,

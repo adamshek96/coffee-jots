@@ -87,7 +87,17 @@ export interface TastingNote {
   brewId?: string; // if tasted as a particular brew
 }
 
-export type BrewMethod = "cold-immersion" | "cold-drip" | "hot" | "other";
+/** "hot" is retired: it's what a hot brew was called before each brewer had its own. */
+export type BrewMethod =
+  | "cold-immersion"
+  | "cold-drip"
+  | "french-press"
+  | "pour-over"
+  | "aeropress"
+  | "moka"
+  | "espresso"
+  | "hot"
+  | "other";
 
 export interface BrewInput {
   roastId: string;
@@ -192,6 +202,8 @@ export interface Roast {
   tastings?: TastingNote[];
   /** CoachNote.id of the plan this roast followed. */
   planId?: string;
+  /** The bag has left the counter: given away, or simply used up. */
+  gone?: { at: number; how: "gifted" | "finished"; to?: string };
 }
 
 /**
@@ -292,6 +304,8 @@ export interface ActiveRoast {
   droppedAt?: number | null;
 }
 
+export type WaterUnit = "cups" | "ml";
+
 export type LockMode = "none" | "passkey" | "passcode";
 
 export interface LockConfig {
@@ -326,6 +340,8 @@ export interface Settings {
   lockCfg: LockConfig;
   /** Absent on journals saved before haptics existed — read it as on. */
   haptics?: boolean;
+  /** How you measure brew water. Absent means cups. */
+  waterUnit?: WaterUnit;
 }
 
 /** What the app writes. Version 1 is the same without the last three arrays. */

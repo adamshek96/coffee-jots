@@ -36,7 +36,7 @@ describe("the way back", () => {
   });
 
   it("opens a place on top of a half-filled form", () => {
-    expect(pushed(at("setup"), "beans", 0).trail.map((c) => c.screen)).toEqual(["setup"]);
+    expect(pushed(at("setup"), "bags", 0).trail.map((c) => c.screen)).toEqual(["setup"]);
   });
 
   it("stays put on a place and falls back to Roast anywhere else", () => {
@@ -46,6 +46,7 @@ describe("the way back", () => {
 
   it("keeps the dial off forms", () => {
     expect(placeOf("detail")).toBe("bags");
+    expect(placeOf("beans")).toBe("bags");
     expect(placeOf("setup")).toBeNull();
     expect(placeOf("live")).toBeNull();
   });
@@ -65,6 +66,7 @@ describe("what's waiting", () => {
 
   it("points at a rested bag until it's brewed or gone stale", () => {
     expect(waiting([roast], [], off + DAY)).toEqual([]);
+    expect(waiting([{ ...roast, gone: { at: off, how: "gifted" } }], [], off + 5 * DAY)).toEqual([]);
     expect(waiting([roast], [], off + 5 * DAY)[0]).toMatchObject({ place: "bags", roastId: roast.id });
     expect(waiting([roast], [steep], off + 5 * DAY).some((w) => w.place === "bags")).toBe(false);
     expect(waiting([roast], [], off + 15 * DAY)).toEqual([]);
@@ -78,7 +80,7 @@ describe("what's waiting", () => {
 
 describe("the knob", () => {
   it("points at the stop it rests on, for every dial a device can have", () => {
-    for (const n of [3, 5, 7, 10]) {
+    for (const n of [3, 4, 5, 7, 10]) {
       const aims = stopAngles(n).map(aimAt);
       expect(aims).toHaveLength(n);
       aims.forEach((a, i) => expect(nearest(aims, a)).toBe(i));

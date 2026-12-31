@@ -1,9 +1,11 @@
 import { brewsOf, isSteeping, newBrew, steepStatus } from "../lib/brew";
 import { PLACES, placeOf, waiting } from "../lib/nav";
 import type { Waiting } from "../lib/nav";
+import { counter } from "../lib/shelf";
 import { useStore } from "../store";
 import { useNow } from "./brew";
 import { Dial } from "./Dial";
+import { useHopper } from "./Hopper";
 
 /** Opens the screen where a waiting thing gets done. */
 export function useWaiting(): (w: Waiting) => void {
@@ -19,6 +21,7 @@ export function PlaceDial() {
   const { st, set, startRoast } = useStore();
   const now = useNow();
   const go = useWaiting();
+  const hopper = useHopper();
   const place = placeOf(st.screen);
   const waits = waiting(st.roasts, st.brews, now);
   const i = PLACES.findIndex((p) => p.screen === place);
@@ -40,10 +43,14 @@ export function PlaceDial() {
         return ["Taste", () => set({ screen: "brew", brewId: b.id, brewOpen: "taste" })];
       return brew(st.detailId || undefined);
     }
+    if (st.screen === "home") return ["Go", hopper.go];
+    // The bag you've picked up, not whichever one is due.
+    const out = counter(st.roasts, st.brews, now);
+    if (st.screen === "bags") return brew((out.find((b) => b.r.id === st.bagId) || out[0])?.r.id);
     const w = waits.find((x) => x.place === place);
     if (w) return [w.cta, () => go(w)];
     if (st.screen === "learn") return ["Charts", () => set({ screen: "analytics" })];
-    if (st.screen === "bags" || st.screen === "brews") return brew();
+    if (st.screen === "brews") return brew(out[0]?.r.id);
     return roast;
   };
   const [cap, onPress] = act();

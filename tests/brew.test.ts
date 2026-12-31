@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  brewAgain, brewTitle, clockLabel, cupByRatio, cupByRest, cupBySteep, hm, isSteeping, newBrew, ratioLabel,
-  restDays, steepHoursOf, steepStatus, withTastings,
+  brewAgain, brewStats, brewTitle, clockLabel, cupByRatio, cupByRest, cupBySteep, fromUnit, gramsLeft, hm, isSteeping,
+  newBrew, pourable, ratioLabel, restDays, steepHoursOf, steepStatus, toUnit, waterLabel, withTastings,
 } from "../src/lib/brew";
 import type { Brew, TastingNote } from "../src/types";
 import { roast } from "./sample";
@@ -57,7 +57,33 @@ describe("brew numbers", () => {
     const again = brewAgain({ ...brew, rating: 5, steepEndAt: 1, yieldGrams: 300, tags: ["Sweet"] }, [other]);
     expect(again).toMatchObject({ id: "", grind: "coarse", waterGrams: 400, inputs: [{ roastId: "r2", grams: 20 }] });
     for (const k of ["rating", "steepStartAt", "steepEndAt", "yieldGrams", "tags"] as const) expect(again[k]).toBeUndefined();
-    expect(newBrew(roasts, [brew])).toMatchObject({ grinder: "Ode", inputs: [{ roastId: "r2", grams: 0 }] });
+  });
+
+  it("sets out a new brew from what's left in the bag and the last steep", () => {
+    // 87g roasted, 60 of them already in the first brew
+    expect(gramsLeft(roast, [brew])).toBe(27);
+    expect(gramsLeft({ ...roast, roastedWeight: null }, [brew])).toBeNull();
+    const cold = newBrew([roast], [{ ...brew, steepHours: 14 }]);
+    expect(cold).toMatchObject({ method: "cold-immersion", inputs: [{ roastId: roast.id, grams: 27 }], steepHours: 14 });
+    expect(newBrew([roast], [], roast.id, "pour-over")).toMatchObject({ inputs: [{ grams: 20 }], steepHours: undefined });
+    expect(newBrew([roast], [brew], roast.id, "french-press").inputs[0].grams).toBe(27);
+  });
+
+  it("measures water in cups or ml", () => {
+    expect(waterLabel(240, "cups")).toBe("1 cup");
+    expect(waterLabel(420, "cups")).toBe("1.75 cups");
+    expect(waterLabel(420, "ml")).toBe("420 ml");
+    expect(fromUnit(toUnit(400, "cups"), "cups")).toBeCloseTo(400);
+    expect(pourable(400, "cups")).toBe(420);
+    expect(pourable(36, "cups")).toBe(60);
+    expect(pourable(0, "ml")).toBe(0);
+  });
+
+  it("counts brews by brewer, reading an unknown one as Other", () => {
+    const press: Brew = { ...brew, id: "w2", method: "french-press", rating: 4, inputs: [{ roastId: "r2", grams: 30 }] };
+    const s = brewStats([brew, { ...brew, id: "w3", rating: 3 }, press, { ...press, id: "w4", method: "syphon" as never }], roasts, start);
+    expect(s).toMatchObject({ total: 4, thisMonth: 4, waterMl: 1600, bean: { name: "Other", n: 4 } });
+    expect(s.methods.map((m) => [m.method.key, m.n, m.rating])).toEqual([["cold-immersion", 2, 3], ["french-press", 1, 4], ["other", 1, 4]]);
   });
 
   it("groups cup ratings, leaving out brews still steeping or unrated", () => {

@@ -1,4 +1,4 @@
-import type { Brew, BrewMethod, Roast, TastingNote } from "../types";
+import type { Brew, BrewMethod, Roast, TastingNote, WaterUnit } from "../types";
 import { avg } from "./calc";
 
 /** Everything worked out from a brew, kept apart from the screens that show it. */
@@ -6,15 +6,56 @@ import { avg } from "./calc";
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
-/** `ratio` is grams of water per gram of coffee, used to fill water in for you. */
-export const BREW_METHODS: { key: BrewMethod; label: string; ratio: number }[] = [
-  { key: "cold-immersion", label: "Cold immersion", ratio: 5 },
-  { key: "cold-drip", label: "Cold drip", ratio: 8 },
-  { key: "hot", label: "Hot", ratio: 16 },
-  { key: "other", label: "Other", ratio: 16 },
+export interface Method {
+  key: BrewMethod;
+  label: string;
+  /** Grams of water per gram of coffee, used to fill water in for you. */
+  ratio: number;
+  /** Usual grams of coffee. Absent means the whole bag goes in. */
+  dose?: number;
+}
+
+/** The brewers on the shelf, cold ones first. Ratios and doses are common starting points. */
+export const BREW_METHODS: Method[] = [
+  { key: "cold-immersion", label: "Cold brew", ratio: 5 },
+  { key: "cold-drip", label: "Cold drip", ratio: 8, dose: 50 },
+  { key: "french-press", label: "French press", ratio: 15, dose: 30 },
+  { key: "pour-over", label: "Pour over", ratio: 16, dose: 20 },
+  { key: "aeropress", label: "AeroPress", ratio: 14, dose: 15 },
+  { key: "moka", label: "Moka pot", ratio: 10, dose: 18 },
+  { key: "espresso", label: "Espresso", ratio: 2, dose: 18 },
+  { key: "other", label: "Other", ratio: 16, dose: 15 },
 ];
 
-export const methodOf = (key: BrewMethod) => BREW_METHODS.find((m) => m.key === key) || BREW_METHODS[3];
+const HOT: Method = { key: "hot", label: "Hot", ratio: 16, dose: 15 };
+
+export const methodOf = (key: BrewMethod): Method =>
+  key === "hot" ? HOT : BREW_METHODS.find((m) => m.key === key) || BREW_METHODS[BREW_METHODS.length - 1];
+
+export const isCold = (m: BrewMethod): boolean => m === "cold-immersion" || m === "cold-drip";
+
+// ---- water, in what you pour it with ----
+
+/** A US nutrition-label cup. Water is a gram per millilitre, which is how it's stored. */
+export const CUP_ML = 240;
+
+export const toUnit = (ml: number, u: WaterUnit): number => (u === "cups" ? ml / CUP_ML : ml);
+export const fromUnit = (n: number, u: WaterUnit): number => (u === "cups" ? n * CUP_ML : n);
+
+/** To the nearest quarter cup or 5 ml, never down to nothing. */
+export function pourable(ml: number, u: WaterUnit): number {
+  const step = u === "cups" ? CUP_ML / 4 : 5;
+  return ml > 0 ? Math.max(step, Math.round(ml / step) * step) : 0;
+}
+
+/** 1.75, not 1.8: quarter cups are what a measuring cup has. */
+export const trim2 = (n: number): string => String(Math.round(n * 100) / 100);
+
+export function waterLabel(ml: number, u: WaterUnit): string {
+  if (u === "ml") return Math.round(ml) + " ml";
+  const n = trim2(ml / CUP_ML);
+  return n + (n === "1" ? " cup" : " cups");
+}
 
 export const BREW_TAGS = ["Sweet", "Smooth", "Bitter", "Sour", "Thin", "Heavy", "Earthy", "Flat"];
 
@@ -114,18 +155,39 @@ export function withTastings(b: Brew, tastings: TastingNote[]): Brew {
   };
 }
 
-/** A blank brew. An empty id marks it as not saved yet. */
-export function newBrew(roasts: Roast[], brews: Brew[], roastId?: string): Brew {
+/**
+ * Roasted grams not yet brewed. Null when the bag was never weighed. Can't go
+ * below zero, however generous the last scoop was.
+ */
+export function gramsLeft(r: Roast, brews: Brew[]): number | null {
+  if (!r.roastedWeight) return null;
+  const used = brews.reduce(
+    (x, b) => x + b.inputs.reduce((y, i) => y + (i.roastId === r.id ? i.grams : 0), 0),
+    0,
+  );
+  return Math.max(0, Math.round((r.roastedWeight - used) * 10) / 10);
+}
+
+/** What to put in: the method's usual dose, or all of it if that's less. */
+export function doseFor(m: BrewMethod, r: Roast | undefined, brews: Brew[]): number {
+  const left = (r && gramsLeft(r, brews)) || 0;
+  const dose = methodOf(m).dose;
+  return dose ? (left ? Math.min(dose, left) : dose) : left;
+}
+
+/** A brew set out and ready to start. An empty id marks it as not saved yet. */
+export function newBrew(roasts: Roast[], brews: Brew[], roastId?: string, method: BrewMethod = "cold-immersion"): Brew {
+  const r = roasts.find((x) => x.id === roastId) || roasts[0];
   return {
     id: "",
     createdAt: 0,
-    method: "cold-immersion",
-    inputs: [{ roastId: roastId || roasts[0]?.id || "", grams: 0 }],
+    method,
+    inputs: [{ roastId: r?.id || "", grams: doseFor(method, r, brews) }],
     waterGrams: 0,
-    // The grinder is equipment, not recipe: it's the same one as last time.
-    grinder: brews.find((b) => b.grinder)?.grinder,
-    steepTemp: "fridge",
-    steepHours: DEFAULT_STEEP_HOURS,
+    // You settle on a steep: start from the last one rather than a rule of thumb.
+    steepHours: isCold(method)
+      ? (brews.find((b) => b.method === method && b.steepHours)?.steepHours ?? DEFAULT_STEEP_HOURS)
+      : undefined,
   };
 }
 
@@ -145,6 +207,57 @@ export function brewAgain(b: Brew, roasts: Roast[]): Brew {
     steepTemp: b.steepTemp,
     filter: b.filter,
     serve: b.serve,
+  };
+}
+
+// ---- what you've made ----
+
+export interface MethodStat {
+  method: Method;
+  n: number;
+  rating: number | null;
+}
+
+export interface BrewStats {
+  total: number;
+  thisMonth: number;
+  coffee: number;
+  waterMl: number;
+  /** Most made first. */
+  methods: MethodStat[];
+  /** The bean that ends up in the cup most often. */
+  bean: { name: string; n: number } | null;
+}
+
+export function brewStats(brews: Brew[], roasts: Roast[], now: number): BrewStats {
+  const by = new Map<BrewMethod, Brew[]>();
+  const beans: Record<string, number> = {};
+  const month = new Date(now);
+  let thisMonth = 0;
+  for (const b of brews) {
+    const k = methodOf(b.method).key;
+    by.set(k, [...(by.get(k) || []), b]);
+    const d = new Date(b.createdAt);
+    if (d.getFullYear() === month.getFullYear() && d.getMonth() === month.getMonth()) thisMonth++;
+    // Once per brew, however many batches of the same bean went in.
+    new Set(b.inputs.map((i) => roasts.find((r) => r.id === i.roastId)?.beanName)).forEach((name) => {
+      if (name) beans[name] = (beans[name] || 0) + 1;
+    });
+  }
+  const top = Object.entries(beans).sort((a, b) => b[1] - a[1])[0];
+  return {
+    total: brews.length,
+    thisMonth,
+    coffee: brews.reduce((x, b) => x + coffeeGrams(b), 0),
+    waterMl: brews.reduce((x, b) => x + b.waterGrams, 0),
+    methods: [...by]
+      .map(([k, v]) => ({
+        method: methodOf(k),
+        n: v.length,
+        rating: avg(v.flatMap((b) => (b.rating ? [b.rating] : []))),
+      }))
+      .sort((a, b) => b.n - a.n),
+    bean: top ? { name: top[0], n: top[1] } : null,
   };
 }
 

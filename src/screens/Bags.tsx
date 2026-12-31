@@ -1,28 +1,70 @@
 import { useState } from "react";
-import { MiniBag } from "../components/MiniBag";
+import { BeanLibrary } from "../components/BeanLibrary";
+import { Counter } from "../components/Counter";
 import { PlaceHead } from "../components/PlaceHead";
-import { useNow } from "../components/brew";
 import { S } from "../components/ui";
 import { brewsOf } from "../lib/brew";
 import { fmt, lossPct } from "../lib/calc";
 import { C, LEVELS, MONO } from "../lib/constants";
-import { daysOff } from "../lib/nav";
 import { useStore } from "../store";
 
-/** Bags still worth brewing sit out on the counter this long. */
-const ON_COUNTER_DAYS = 14;
-
-/** Every roast you've bagged: the fresh ones up front, then the whole log. */
+/** The bags you have now, then everything you've roasted, by bean or in order. */
 export function Bags() {
   const { st, set } = useStore();
-  const now = useNow();
+  const roasts = st.roasts;
+
+  return (
+    <div>
+      <PlaceHead title="Bags" sub={roasts.length === 1 ? "1 roast" : `${roasts.length} roasts of ${st.beans.length} beans`} />
+
+      {roasts.length ? <Counter /> : null}
+
+      <div
+        role="group"
+        aria-label="Arrange by"
+        style={{ display: "flex", gap: 4, padding: 4, borderRadius: 14, background: C.card, border: `1px solid ${C.hair}`, marginBottom: 14 }}
+      >
+        {(
+          [
+            ["beans", "By bean"],
+            ["log", "Every roast"],
+          ] as const
+        ).map(([k, label]) => (
+          <button
+            key={k}
+            onClick={() => set({ shelf: k })}
+            aria-pressed={st.shelf === k}
+            style={{
+              flex: 1,
+              minHeight: 42,
+              border: "none",
+              borderRadius: 11,
+              background: st.shelf === k ? C.olive : "transparent",
+              color: st.shelf === k ? C.cream : C.ink,
+              fontFamily: "inherit",
+              fontSize: 14.5,
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {st.shelf === "beans" ? <BeanLibrary /> : <Log />}
+    </div>
+  );
+}
+
+/** The whole log, newest first, with its search and filters. */
+function Log() {
+  const { st, set } = useStore();
   const [filtersOpen, setFiltersOpen] = useState(false);
   const setBean = (logBean: string | null) => set({ logBean });
   const setRating = (logRating: number) => set({ logRating });
   const setLevel = (logLevel: string | null) => set({ logLevel });
-
   const roasts = st.roasts;
-  const fresh = roasts.filter((r) => daysOff(r, now) <= ON_COUNTER_DAYS);
   const bc: Record<string, number> = {};
   roasts.forEach((r) => {
     if (r.beanName) bc[r.beanName] = (bc[r.beanName] || 0) + 1;
@@ -55,33 +97,6 @@ export function Bags() {
 
   return (
     <div>
-      <PlaceHead title="Bags" sub={roasts.length === 1 ? "1 roast" : roasts.length + " roasts, newest first"} />
-
-      {fresh.length ? (
-        <>
-          <div style={{ ...S.sectionLabel, marginBottom: 6 }}>On the counter now</div>
-          <div
-            className="noScrollbar"
-            style={{ display: "flex", gap: 14, overflowX: "auto", margin: "0 -16px 18px", padding: "6px 16px 4px" }}
-          >
-            {fresh.map((r) => (
-              <button
-                key={r.id}
-                onClick={() => set({ detailId: r.id, compareId: null, screen: "detail" })}
-                className="pressS"
-                aria-label={`Batch ${r.batch || 1}, ${r.beanName}, day ${daysOff(r, now)}${brewsOf(st.brews, r.id).length ? "" : ", not brewed yet"}`}
-                style={{ flex: "none", border: "none", background: "none", padding: 4, cursor: "pointer", color: C.ink }}
-              >
-                <MiniBag r={r} w={64} dot={!brewsOf(st.brews, r.id).length} />
-                <span style={{ display: "block", fontFamily: MONO, fontWeight: 700, fontSize: 12, marginTop: 6 }}>
-                  day {daysOff(r, now)}
-                </span>
-              </button>
-            ))}
-          </div>
-        </>
-      ) : null}
-
       <div style={{ display: "flex", gap: 8, marginBottom: filtersOpen ? 10 : 12 }}>
         <input
           value={st.q}
@@ -332,7 +347,9 @@ export function Bags() {
                   <span style={{ display: "block", fontSize: 12, color: C.muted, fontFamily: MONO, marginTop: 2 }}>
                     {new Date(r.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric" }) +
                       (r.durationSec ? " · " + fmt(r.durationSec) : "") +
-                      (loss != null ? " · −" + loss.toFixed(1) + "%" : "")}
+                      (loss != null ? " · −" + loss.toFixed(1) + "%" : "") +
+                      (brewsOf(st.brews, r.id).length ? " · brewed" : "") +
+                      (r.gone?.how === "gifted" ? " · gifted" : "")}
                   </span>
                 </span>
               </div>

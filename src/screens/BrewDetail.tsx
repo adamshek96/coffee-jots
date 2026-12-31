@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { BrewerPic } from "../components/Brewer";
 import { Field, StarPicker, useNow } from "../components/brew";
 import { EditableWheel, StaticWheel, WheelChips } from "../components/FlavorWheel";
 import { Chip, DangerAction, S, ScreenHeader } from "../components/ui";
@@ -15,6 +16,7 @@ import {
   steepHoursOf,
   steepStatus,
   trim1,
+  waterLabel,
   withTastings,
 } from "../lib/brew";
 import { C, MONO } from "../lib/constants";
@@ -26,6 +28,7 @@ type Panel = "finish" | "taste" | null;
 
 export function BrewDetail() {
   const { st, set, back, saveBrew, deleteBrew } = useStore();
+  const unit = st.settings.waterUnit || "cups";
   const now = useNow();
   const [panel, setPanel] = useState<Panel>(st.brewOpen);
   const b = st.brews.find((x) => x.id === st.brewId);
@@ -47,14 +50,15 @@ export function BrewDetail() {
 
   const rows: { k: string; v: string }[] = [
     { k: "Method", v: methodOf(b.method).label },
-    { k: "Coffee : water", v: trim1(coffeeGrams(b)) + "g : " + trim1(b.waterGrams) + "g" },
+    { k: "Coffee", v: trim1(coffeeGrams(b)) + " g" },
+    { k: "Water", v: waterLabel(b.waterGrams, unit) },
     { k: "Ratio", v: ratioLabel(b) },
   ];
   const add = (k: string, v: string | undefined | false) => {
     if (v) rows.push({ k, v });
   };
   add("Grind", [b.grinder, b.grind].filter(Boolean).join(" · "));
-  add("Water", b.water);
+  add("Water type", b.water);
   add(
     steeping ? "Planned steep" : "Steep",
     hours != null && trim1(hours) + "h" + (b.steepTemp ? " · " + b.steepTemp : ""),
@@ -109,6 +113,9 @@ export function BrewDetail() {
       />
 
       <div style={{ ...S.card, textAlign: "center" }}>
+        <div style={{ display: "flex", justifyContent: "center", margin: "-8px 0 0" }}>
+          <BrewerPic method={b.method} w={104} />
+        </div>
         <div style={{ fontSize: 20, fontWeight: 700, letterSpacing: "-0.02em" }}>{brewTitle(b, st.roasts)}</div>
         <div style={{ fontFamily: MONO, fontSize: 11, color: C.muted, marginTop: 4 }}>
           {new Date(b.createdAt).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}

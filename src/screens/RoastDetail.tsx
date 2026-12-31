@@ -24,7 +24,7 @@ import {
 } from "../lib/calc";
 import { buildPopper, tunePopper } from "../lib/models/popper";
 import { C, KEYS, LEVELS, MONO, MS, SHADES } from "../lib/constants";
-import { daysOff } from "../lib/nav";
+import { daysOff } from "../lib/shelf";
 import { useStore } from "../store";
 
 export function RoastDetail() {
@@ -642,6 +642,7 @@ export function RoastDetail() {
           <div style={{ fontSize: 12.5, color: C.muted, marginTop: 7 }}>
             {day === 0 ? "Roasted today" : day > 14 ? `Roasted ${day} days ago` : `Day ${day}`}
             {cups.some((t) => t.restDays != null && t.restDays < 15) ? ". The ringed days are when you tasted it." : ""}
+            {r.gone?.how === "gifted" ? `. Given ${r.gone.to ? "to " + r.gone.to : "away"}.` : ""}
           </div>
         </Stage>
 

@@ -3,8 +3,11 @@ import { C } from "../lib/constants";
 import type { Roast } from "../types";
 import { levelColor } from "./objects";
 
-/** A roast as a small bag: the band takes its level's colour, the label its batch. */
-export function MiniBag({ r, w, dot }: { r: Roast; w: number; dot?: boolean }) {
+/**
+ * A roast as a small bag: the band takes its level's colour, the label its
+ * batch. A brewed bag wears a cup badge; a gifted one is tied with a ribbon.
+ */
+export function MiniBag({ r, w, mark }: { r: Roast; w: number; mark?: "brewed" | "gifted" }) {
   const id = useId().replace(/:/g, "");
   return (
     <svg viewBox="0 0 60 84" width={w} style={{ display: "block", overflow: "visible" }} aria-hidden="true">
@@ -23,7 +26,19 @@ export function MiniBag({ r, w, dot }: { r: Roast; w: number; dot?: boolean }) {
       <text x="30" y="52.5" textAnchor="middle" fontFamily="Space Mono, monospace" fontWeight="700" fontSize="13" fill={C.ink}>
         B{r.batch || 1}
       </text>
-      {dot ? <circle cx="53" cy="8" r="7" fill={C.rust} stroke={C.paper} strokeWidth="2.5" /> : null}
+      {mark === "gifted" ? (
+        <g stroke={C.rust} fill="none" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M6.6 23 H53.4" />
+          <path d="M30 23 C18 10 12 20 30 23 C48 26 42 10 30 23 M30 23 L23 31 M30 23 L37 31" strokeWidth="3" />
+        </g>
+      ) : null}
+      {mark === "brewed" ? (
+        <g>
+          <circle cx="50" cy="10" r="11" fill={C.olive} stroke={C.paper} strokeWidth="2.5" />
+          <path d="M44.5 7 h8.5 v5 a3 3 0 0 1 -3 3 h-2.5 a3 3 0 0 1 -3 -3 z" fill={C.cream} />
+          <path d="M53 8.4 h1.4 a1.8 1.8 0 0 1 0 3.6 h-1.4" fill="none" stroke={C.cream} strokeWidth="1.5" />
+        </g>
+      ) : null}
     </svg>
   );
 }

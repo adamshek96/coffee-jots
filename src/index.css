@@ -373,3 +373,12 @@ button:not(:disabled):active {
 .restDays i { flex: 1; height: 20px; border-radius: 4px; background: #e6e2d9; border: 1px solid #b7af9f; }
 .restDays i[data-on="true"] { background: #7a4626; border-color: #7a4626; }
 .restDays i[data-cup="true"] { background: #a9613a; border-color: #a9613a; box-shadow: 0 0 0 2px #d6d1c7, 0 0 0 3.5px #a9613a; }
+
+/* ---- the shelf of brewers ---- */
+
+.shelfGrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 4px; margin: 0 -6px 18px; }
+.shelfGrid button { border: none; background: none; padding: 0; font: inherit; color: #241d16; cursor: pointer; display: flex; flex-direction: column; align-items: center; }
+.shelfGrid button:disabled { opacity: 0.45; cursor: default; }
+.shelfGrid img { max-width: 100%; height: auto; }
+.shelfGrid b { font-size: 13px; font-weight: 600; margin-top: 2px; white-space: nowrap; }
+.shelfGrid small { font-size: 12px; color: #6b6154; }

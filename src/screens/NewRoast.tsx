@@ -425,7 +425,7 @@ export function NewRoast() {
       </div>
 
       <button
-        onClick={beginRoast}
+        onClick={() => beginRoast()}
         disabled={!canBegin}
         className="pressY"
         style={{ ...S.primaryBtn, marginTop: 14, opacity: canBegin ? 1 : 0.4, animation: "cjSlideUp 400ms cubic-bezier(0.22, 0.61, 0.36, 1)", animationDelay: "400ms" }}

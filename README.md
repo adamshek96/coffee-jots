@@ -92,7 +92,9 @@ src/
   types.ts            data model
   lib/
     constants.ts      palette, milestones, flavor families, levels, devices
-    brew.ts           ratio, steep, rest days, cup ratings
+    brew.ts           brewers, ratio, water units, steep, cup ratings
+    shelf.ts          which bags to brew next, and the bean library
+    findings.ts       what your best roasts did differently
     calc.ts           curve/wheel/stamp geometry, formatting
     journal.ts        backup file reader and writer (reads v1 and v2)
     metrics.ts        per-roast numbers: phases, development, loss, watts

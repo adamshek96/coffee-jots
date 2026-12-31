@@ -1,14 +1,14 @@
 import type { Screen } from "../store";
 import type { Brew, Roast } from "../types";
-import { brewsOf, isSteeping, readyAt, restDays, steepStatus } from "./brew";
+import { isSteeping, readyAt, steepStatus } from "./brew";
+import { counter } from "./shelf";
 
-/** The five places on the dial, in the order a coffee goes through them. */
+/** The places on the dial: what the journal says, then roast it, rest it, brew it. */
 export const PLACES = [
-  { screen: "beans", name: "Beans" },
+  { screen: "learn", name: "Insights" },
   { screen: "home", name: "Roast" },
   { screen: "bags", name: "Bags" },
   { screen: "brews", name: "Brew" },
-  { screen: "learn", name: "Learn" },
 ] as const satisfies { screen: Screen; name: string }[];
 
 export type Place = (typeof PLACES)[number]["screen"];
@@ -16,7 +16,12 @@ export type Place = (typeof PLACES)[number]["screen"];
 export const isPlace = (s: Screen): s is Place => PLACES.some((p) => p.screen === s);
 
 /** Pages that keep the dial on screen, and the place each belongs to. */
-const INSIDE: Partial<Record<Screen, Place>> = { detail: "bags", passport: "beans", analytics: "learn" };
+const INSIDE: Partial<Record<Screen, Place>> = {
+  detail: "bags",
+  beans: "bags",
+  passport: "learn",
+  analytics: "learn",
+};
 
 /** Null for forms and anything else that has its own button to finish with. */
 export const placeOf = (s: Screen): Place | null => (isPlace(s) ? s : (INSIDE[s] ?? null));
@@ -79,10 +84,6 @@ export interface Waiting {
   brewId?: string;
 }
 
-/** Days off the roaster when a bag is worth nudging about, and when to let it go. */
-const RESTED = 2;
-const STALE = 14;
-
 /** What the journal would point you at, most pressing first. */
 export function waiting(roasts: Roast[], brews: Brew[], now: number): Waiting[] {
   const out: Waiting[] = brews
@@ -100,23 +101,14 @@ export function waiting(roasts: Roast[], brews: Brew[], now: number): Waiting[] 
       };
     });
   // One bag at most: a shelf of unbrewed coffee is not a to-do list.
-  const bag = [...roasts]
-    .sort((a, b) => b.createdAt - a.createdAt)
-    .find((r) => {
-      const d = daysOff(r, now);
-      return d >= RESTED && d <= STALE && !brewsOf(brews, r.id).length;
-    });
+  const bag = counter(roasts, brews, now).find((x) => x.state === "ready" && !x.brews.length);
   if (bag)
     out.push({
       place: "bags",
-      title: `B${bag.batch || 1} has rested ${daysOff(bag, now)} days`,
-      sub: `${bag.beanName}, not brewed yet`,
+      title: `Brew B${bag.r.batch || 1} next`,
+      sub: `${bag.r.beanName}, rested ${bag.day} days`,
       cta: "Brew",
-      roastId: bag.id,
+      roastId: bag.r.id,
     });
   return out;
 }
-
-/** Whole days since the roast came off. */
-export const daysOff = (r: Roast, now: number): number =>
-  restDays({ inputs: [{ roastId: r.id, grams: 1 }] } as Brew, [r], now) ?? 0;
