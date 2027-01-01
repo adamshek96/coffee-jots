@@ -11,7 +11,7 @@ import { Brews } from "./Brews";
 import { DeviceSetup } from "./DeviceSetup";
 import { FinishRoast } from "./FinishRoast";
 import { Home } from "./Home";
-import { Learn } from "./Learn";
+import { Host } from "../concepts/Host";
 import { LiveRoast } from "./LiveRoast";
 import { NewRoast } from "./NewRoast";
 import { Onboarding } from "./Onboarding";
@@ -29,7 +29,7 @@ export const SCREENS: Partial<Record<Screen, ComponentType>> = {
   onboard: Onboarding,
   home: Home,
   bags: Bags,
-  learn: Learn,
+  learn: Host,
   live: LiveRoast,
   post: FinishRoast,
   detail: RoastDetail,

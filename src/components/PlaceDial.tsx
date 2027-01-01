@@ -6,6 +6,7 @@ import { haptic } from "../lib/haptics";
 import { PLACES, placeOf, waiting } from "../lib/nav";
 import type { Waiting } from "../lib/nav";
 import { counter } from "../lib/shelf";
+import { useTry } from "../concepts/state";
 import { useStore } from "../store";
 import { useNow } from "./brew";
 import { useHopper } from "./Hopper";
@@ -39,6 +40,7 @@ export function PlaceDial() {
   const now = useNow();
   const go = useWaiting();
   const hopper = useHopper();
+  const t = useTry();
   const place = placeOf(st.screen);
   const waits = waiting(st.roasts, st.brews, now);
   const i = PLACES.findIndex((p) => p.screen === place);
@@ -51,6 +53,7 @@ export function PlaceDial() {
 
   const act = (): [string, () => void] => {
     // Beans in the machine outrank everything else on the page.
+    if (st.screen === "learn" && t.cta) return [t.cta.label, t.cta.go];
     if (st.active) return ["Resume", () => set({ screen: "live" })];
     if (st.screen === "detail") {
       const b = brewsOf(st.brews, st.detailId || "")[0];
@@ -116,7 +119,7 @@ export function PlaceDial() {
               onClick={(e) => e.detail === 0 && visit(k)}
             >
               <PlaceIcon place={pl.screen} on={k === i} />
-              <span>{pl.name}</span>
+              <span>{k === 0 && t.which !== "C" ? "Today" : pl.name}</span>
               {due ? <i /> : null}
             </button>
           );

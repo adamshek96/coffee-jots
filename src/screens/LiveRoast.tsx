@@ -1,3 +1,4 @@
+import { ThisTime } from "../concepts/ThisTime";
 import { useEffect, useReducer, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { FLIP, FlipReadout } from "../components/FlipReadout";
@@ -246,6 +247,7 @@ export function LiveRoast() {
 
   return (
     <div className={dropped ? undefined : "liveFill"} style={{ paddingBottom: 214 }}>
+      {dropped ? null : <ThisTime />}
       {/* header */}
       <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 14 }}>
         <button onClick={() => back()} aria-label="Leave the roast running" style={{ ...S.backBtn, fontSize: 16 }}>

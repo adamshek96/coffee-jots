@@ -1,0 +1,62 @@
+.cTry { margin: -8px -6px 16px; padding: 7px; border: 1.5px dashed #8a8073; border-radius: 13px; font-size: 13px; }
+.cTry > div { display: flex; gap: 4px; }
+.cTry button { flex: 1; height: 36px; border: none; border-radius: 8px; background: none; font: 600 13.5px "Space Grotesk", system-ui; color: #4d4438; cursor: pointer; }
+.cTry button[aria-checked="true"] { background: #241d16; color: #f4f1e9; }
+.cTry label { display: flex; align-items: center; gap: 8px; padding: 6px 4px 0 8px; color: #5f564a; }
+.cTry select { flex: 1; height: 34px; border: 1px solid #b7af9f; border-radius: 8px; background: #efebe1; font: 600 16px "Space Grotesk", system-ui; color: #241d16; padding: 0 8px; }
+.cTop { display: flex; align-items: center; gap: 9px; margin-bottom: 14px; }
+.cTop b { flex: 1; font-size: 18px; letter-spacing: -0.02em; }
+.cH { margin: 0; font-size: 35px; line-height: 1.04; letter-spacing: -0.035em; font-weight: 700; text-wrap: balance; }
+.cP { margin: 10px 0 0; font-size: 16px; line-height: 1.42; color: #4d4438; text-wrap: pretty; }
+.cDo { margin: 10px 0 0; font-size: 21px; line-height: 1.18; letter-spacing: -0.02em; text-wrap: balance; }
+.cBean { display: block; border: none; background: none; padding: 8px 0; min-height: 40px; font: 400 16px "Space Grotesk", system-ui; color: #4d4438; cursor: pointer; text-align: left; }
+.cBean span { color: #8a4a27; font-weight: 700; margin-left: 6px; }
+.cRow { display: flex; gap: 6px; overflow-x: auto; margin: 2px -16px 6px; padding: 0 16px; }
+.cRow button { flex-shrink: 0; height: 42px; padding: 0 14px; border-radius: 21px; border: 1px solid #b7af9f; background: #efebe1; font: 600 14px "Space Grotesk", system-ui; color: #241d16; }
+.cRow button[aria-pressed="true"] { background: #575618; color: #f4f1e9; }
+.cArt { width: 100%; display: block; margin-top: 8px; }
+.cLab { font: 500 13px "Space Grotesk", system-ui; fill: #4d4438; }
+.cDraw { stroke-dasharray: 1; animation: cDraw 900ms 250ms cubic-bezier(.5,0,.2,1) both; }
+@keyframes cDraw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+.cPop { animation: cPop 320ms cubic-bezier(.3,1.5,.5,1) backwards; display: block; }
+@keyframes cPop { from { transform: scale(0); } }
+.cBig { display: block; width: 100%; min-height: 58px; margin-top: 18px; padding: 8px 14px; border: none; border-radius: 17px; background: #575618; color: #f4f1e9; font: 700 18px "Space Grotesk", system-ui; letter-spacing: -0.01em; cursor: pointer; box-shadow: 0 4px 0 #3a390d; }
+.cQuiet { margin: 14px 0 0; font-size: 14px; line-height: 1.4; color: #5f564a; text-align: center; text-wrap: balance; }
+.cText { display: block; border: none; background: none; min-height: 44px; padding: 0; margin: 4px auto 0; font: 700 14.5px "Space Grotesk", system-ui; color: #8a4a27; cursor: pointer; }
+.cSide { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; margin-top: 14px; padding: 8px 14px; border: 1px solid #b7af9f; border-radius: 14px; background: #e6e1d7; font: 500 14.5px/1.3 "Space Grotesk", system-ui; color: #241d16; text-align: left; cursor: pointer; }
+.cSide b { margin-left: auto; color: #8a4a27; }
+.cStars { display: flex; justify-content: center; gap: 4px; margin: 8px 0; }
+.cStars button { width: 60px; height: 64px; border: none; background: none; font-size: 44px; line-height: 1; color: #b7a78f; cursor: pointer; transition: transform .15s, color .15s; }
+.cStars button:active, .cStars button:focus-visible, .cStars:hover button:hover { color: #b4532a; transform: scale(1.12); }
+.cPeek { position: relative; display: block; width: 100%; margin-top: 34px; border: none; background: none; padding: 0; text-align: left; font-family: inherit; cursor: pointer; }
+.cPeek .tabs { display: flex; gap: 4px; padding: 0 14px; height: 15px; }
+.cPeek .tabs i { width: 46px; border-radius: 6px 6px 0 0; }
+.cPeek .cover { display: block; background: #43420f; color: #f4f1e9; border-radius: 13px; padding: 15px 16px 17px; box-shadow: 0 9px 16px -8px rgba(36,29,22,.55); }
+.cPeek .cover b { display: block; font-size: 17px; }
+.cPeek .cover span { font-size: 14px; opacity: .85; }
+.cRing { position: relative; width: 320px; max-width: 100%; aspect-ratio: 320/300; margin: 24px auto 0; }
+.cRing > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.cRing .mid { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); font-size: 20px; }
+.cRing .st { position: absolute; width: 84px; margin: -40px 0 0 -42px; border: none; background: none; padding: 0; font: 600 14px "Space Grotesk", system-ui; color: #4d4438; cursor: pointer; }
+.cRing .st i { display: grid; place-items: center; width: 52px; height: 52px; margin: 0 auto 2px; border-radius: 50%; background: #e6e1d7; border: 1.5px solid #b7af9f; color: #5f564a; }
+.cRing .st svg { position: static; width: 26px; height: 26px; }
+.cRing .st[data-done="true"] i { border-color: #b4532a; color: #8a4a27; }
+.cRing .st[data-at="true"] { color: #241d16; font-weight: 700; }
+.cRing .st[data-at="true"] i { width: 66px; height: 66px; margin-top: -12px; background: #575618; border-color: #575618; color: #f4f1e9; box-shadow: 0 0 0 7px rgba(87,86,24,.17); }
+.cRing .s0 { left: 50%; top: 13.5%; } .cRing .s1 { left: 86%; top: 52%; } .cRing .s2 { left: 50%; top: 89%; } .cRing .s3 { left: 14%; top: 52%; }
+.cBook { height: 452px; margin-top: 2px; }
+.leaf > .cPage { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; padding: 22px 18px 8px; }
+.cPage .cH { font-size: 30px; }
+.cPage .cP { font-size: 15.5px; }
+.cPage .art { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; }
+.cBeans { display: grid; grid-template-columns: repeat(8, 1fr); justify-items: center; gap: 2px 0; }
+.cBeans > i { width: 24px; height: 17px; margin: 8px 0; border: 1.5px dashed #a79b88; border-radius: 50%; transform: rotate(-24deg); }
+.cGold { font-size: 52px; letter-spacing: 2px; color: #d9a32e; text-align: center; }
+.cTen { display: grid; grid-template-columns: repeat(5, 1fr); gap: 9px; }
+.cTen i { height: 52px; border-radius: 10px; border: 1.5px solid #b7af9f; box-sizing: border-box; }
+.cTen i[data-on="true"] { background: #b4532a; border-color: #b4532a; }
+.cDots { display: flex; justify-content: center; margin: 4px 0 -12px; }
+.cDots button { width: 30px; height: 32px; border: none; background: none; padding: 0; display: grid; place-items: center; cursor: pointer; }
+.cDots i { width: 8px; height: 8px; border-radius: 4px; background: #a79b88; transition: width .25s; }
+.cDots [aria-current="true"] i { width: 22px; background: #241d16; }
+.cThis { margin: 0 0 10px; padding: 9px 13px; border-radius: 12px; background: #b4532a; color: #fff8ee; font-size: 14.5px; line-height: 1.3; font-weight: 600; }
